@@ -140,17 +140,40 @@ Alle Basis-Images sind per Digest gepinnt.
 - Netz `pangolin` (extern)
 
 Arcane synchronisiert nur die Compose-Datei, deshalb muss das Image vorher in
-einer Registry liegen:
+einer Registry liegen. Das übernimmt GitHub Actions
+([`.github/workflows/image.yml`](.github/workflows/image.yml)):
+
+| Auslöser | Image-Tags | Push |
+|---|---|---|
+| Pull Request | – | nein, nur Tests und Build |
+| Push auf `main` | `main`, `sha-<kurz>` | ja |
+| Tag `v1.2.3` | `1.2.3`, `1.2`, `latest` | ja |
+
+Ziele sind `ghcr.io/mrtea/essensplaner` (immer) und
+`gitea.example.com/docker/essensplaner` (nur mit den Repository-Secrets
+`GITEA_REGISTRY_USER` und `GITEA_REGISTRY_TOKEN`, Token-Scope
+`write:package`). Vor jedem Build laufen pytest und der Frontend-Lint.
+
+Release und Deployment:
 
 ```bash
-# 1. Image bauen und in die Gitea-Container-Registry pushen
-docker login gitea.example.com
-docker buildx build --platform linux/amd64 \
-  -t gitea.example.com/docker/essensplaner:0.1.0 --push .
-# 2. Digest des gepushten Images in docker-compose.yml eintragen
-docker buildx imagetools inspect gitea.example.com/docker/essensplaner:0.1.0
-# 3. Datenverzeichnis auf dem VPS anlegen
+# 1. Version taggen und an GitHub und Gitea pushen (origin pusht an beide)
+git tag v0.2.0 && git push origin v0.2.0
+# 2. Tag + Digest aus der Zusammenfassung des Workflow-Laufs übernehmen
+#    oder abfragen und in docker-compose.yml eintragen
+docker buildx imagetools inspect ghcr.io/mrtea/essensplaner:0.2.0
+# 3. Einmalig: Datenverzeichnis auf dem VPS anlegen
 install -d -o 10001 -g 10001 /opt/containers/essensplaner/data
+```
+
+Das GHCR-Paket ist privat. Arcane braucht dafür einmalig Zugangsdaten für
+`ghcr.io` (GitHub-Token mit `read:packages`).
+
+Manuell bauen geht weiterhin:
+
+```bash
+docker buildx build --platform linux/amd64 \
+  -t ghcr.io/mrtea/essensplaner:dev --push .
 ```
 
 Danach:

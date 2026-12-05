@@ -8,6 +8,8 @@
 - Rezept-Pool mit Wünschen, KI-Entwurf über OpenAI-kompatible API
 - Wünsche nur mit Namen; Zutaten ergänzt die KI im Hintergrund
 - Rezept-Import aus Link (schema.org/Recipe, Umrechnung auf 4 Personen)
+- Image-Build in GitHub Actions (GHCR, optional Gitea-Registry), da der
+  Gitea-Runner Jobs keinen Docker-Socket gibt
 - Einkaufsliste: Aggregation mit Einheiten-Normalisierung, Gruppierung nach
   Supermarkt-Bereich, Vorrat abhaken, Export nach Bring!
 - PWA für iOS (Home-Bildschirm, Vollbild, Offline-App-Hülle)
@@ -89,8 +91,6 @@ und `OFFERS_STORES` (Filter auf bevorzugte Märkte). Ohne Konfiguration bleibt
 
 - Alembic-Migrationen. Bisher legt `create_all` nur neue Tabellen an;
   Spaltenänderungen brauchen ab der ersten produktiven Version Migrationen.
-- Image-Build in Gitea Actions (rootless Buildah). Der Runner gibt Jobs
-  keinen Docker-Socket, deshalb wird das Image bisher manuell gebaut.
 - Erinnerung am Abend (Mattermost/Push), wenn für die Folgewoche noch Tage
   offen sind.
 - „Heute Abend“-Widget bzw. Kurzbefehl für iOS.
