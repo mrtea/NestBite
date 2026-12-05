@@ -1,15 +1,16 @@
 # Familien-Essensplaner auf docker.example.com (Arcane-GitOps, Einzeldatei-Modus).
 # Image baut GitHub Actions (.github/workflows/image.yml) und pusht es nach
 # ghcr.io/mrtea/essensplaner und, mit Secrets, nach gitea.example.com
-# (README, Abschnitt "Deployment"). Vor dem ersten Deploy Tag + Digest
-# des gepushten Images unten eintragen (AGENTS.md, Regel 5).
+# (README, Abschnitt "Deployment"). Für ein Update Tag + Digest aus der
+# Zusammenfassung des Tag-Laufs unten eintragen (AGENTS.md, Regel 5).
+# Das GHCR-Paket ist privat: Arcane braucht Zugangsdaten für ghcr.io.
 # Pangolin-Resource zeigt auf essensplaner:8000 im Netz pangolin.
 # Secrets nur als ${VAR}; Werte in der Arcane-Projekt-.env (und Vaultwarden).
 name: essensplaner
 
 services:
   app:
-    image: gitea.example.com/docker/essensplaner:0.2.0  # TODO: @sha256:<Digest nach erstem Push>
+    image: ghcr.io/mrtea/essensplaner:0.2.0@sha256:e944d265002c5b8c17e3efc0d2f16362d15a7a51553112bf94196cc8958ef6f6
     container_name: essensplaner
     restart: unless-stopped
     environment:
