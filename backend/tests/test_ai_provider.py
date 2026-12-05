@@ -13,6 +13,7 @@ DRAFT = {
     "description": "Teig rühren, ausbacken.",
     "prep_minutes": 30,
     "category_key": "trockensortiment",
+    "price_level": 1,
     "ingredients": [
         {"name": "Mehl", "quantity": 300, "unit": "g", "category_key": "trockensortiment"},
         {"name": "Salz", "quantity": None, "unit": "", "category_key": "gewuerze"},
@@ -42,6 +43,10 @@ def test_structured_output_request():
     assert seen["auth"] == "Bearer k"
     assert seen["body"]["response_format"]["type"] == "json_schema"
     assert draft.prep_minutes == 30
+    assert draft.price_level == 1
+    schema = seen["body"]["response_format"]["json_schema"]["schema"]
+    assert "price_level" in schema["required"]
+    assert "price_level" in seen["body"]["messages"][0]["content"]
     assert draft.ingredients[2].category_key == "sonstiges"  # unbekannte Kategorie abgefangen
 
 
@@ -79,3 +84,10 @@ def test_config_errors_get_specific_message():
     )
     with pytest.raises(Unavailable, match="AI_MODEL"):
         run(provider.draft_recipe("x"))
+
+
+def test_price_level_is_optional_and_validated():
+    assert parse_draft(json.dumps({**DRAFT, "price_level": 3})).price_level == 3
+    assert parse_draft(json.dumps({**DRAFT, "price_level": 7})).price_level is None
+    without = {k: v for k, v in DRAFT.items() if k != "price_level"}
+    assert parse_draft(json.dumps(without)).price_level is None

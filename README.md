@@ -49,7 +49,11 @@ Eltern sind von allen Grenzen ausgenommen: Mit „Nehmen“ wählen sie bewusst
 auch ein Gericht über dem Budget, etwa zum Geburtstag. „Per Mehrheit
 fixieren“ und „Tage mit klarer Mehrheit fixieren“ lassen solche Tage offen
 und zeigen am Vorschlag den Grund an. Neue und bestehende Rezepte haben die
-Preisstufe €€, bis die Eltern sie ändern.
+Preisstufe €€, bis die Eltern sie ändern. Ist eine KI konfiguriert, schätzt sie
+die Preisstufe bei Wünschen gleich mit (beim Ergänzen der Zutaten im
+Hintergrund). Damit greift das Budget schon beim Vorschlagen; die Eltern
+prüfen die Schätzung bei der Freigabe. KI-Entwurf und Link-Import füllen die
+Preisauswahl im Formular ebenfalls vor.
 
 **Wünsche ohne Zutaten**
 

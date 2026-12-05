@@ -1,8 +1,9 @@
 """Wünsche ohne Zutaten im Hintergrund per KI ergänzen.
 
 Kinder tragen oft nur den Namen eines Gerichts ein. Ist eine KI konfiguriert,
-füllt diese Funktion nach dem Speichern Zutaten, Zeit, Kategorie und
-Beschreibung aus. Die Eltern prüfen das Ergebnis, bevor sie den Wunsch in den
+füllt diese Funktion nach dem Speichern Zutaten, Zeit, Kategorie,
+Beschreibung und bei Wünschen die geschätzte Preisstufe aus. Damit greift
+das Budget für teure Gerichte (limits.py) schon beim Vorschlagen. Die Eltern prüfen das Ergebnis, bevor sie den Wunsch in den
 Pool übernehmen. Schlägt die KI fehl, bleibt der Wunsch einfach leer.
 """
 
@@ -11,7 +12,7 @@ import logging
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, select
 
-from ..models import Recipe, RecipeIngredient, RecipeSource, utcnow
+from ..models import Recipe, RecipeIngredient, RecipeSource, RecipeStatus, utcnow
 from .ai_provider import AIProvider
 from .errors import DomainError
 
@@ -42,6 +43,10 @@ async def autofill_recipe(engine: Engine, ai: AIProvider, recipe_id: int, wish: 
             recipe.prep_minutes = draft.prep_minutes
         if recipe.category_key is None:
             recipe.category_key = draft.category_key
+        # Nur bei Wünschen: Die Preisstufe von Eltern-Rezepten haben die Eltern
+        # selbst gewählt. Bei der Freigabe prüfen sie die Schätzung.
+        if recipe.status == RecipeStatus.WISH and draft.price_level is not None:
+            recipe.price_level = draft.price_level
         recipe.source = RecipeSource.AI
         recipe.updated_at = utcnow()
         session.add(recipe)

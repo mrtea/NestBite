@@ -61,7 +61,7 @@ function toInput(f: Form): RecipeInput {
 
 function fromDraft(d: RecipeDraft, source: RecipeSource, price_level: number): Form {
   return {
-    price_level,
+    price_level: d.price_level ?? price_level,
     title: d.title,
     description: d.description,
     prep_minutes: d.prep_minutes?.toString() ?? '',
@@ -338,7 +338,9 @@ export default function RecipeEditPage() {
                 ))}
               </div>
               {recipe?.status === 'wish' && (
-                <p className="mt-1 text-sm text-stone-500">Vor dem Übernehmen in den Pool bitte den Preis prüfen.</p>
+                <p className="mt-1 text-sm text-stone-500">
+                  {recipe.source === 'ai' ? '✨ Von der KI geschätzt. ' : ''}Vor dem Übernehmen in den Pool bitte den Preis prüfen.
+                </p>
               )}
             </div>
             <textarea className="field" rows={3} placeholder="Kurzbeschreibung (optional)" value={form.description} onChange={(e) => set({ description: e.target.value })} />
