@@ -107,6 +107,16 @@ Zutaten dazu. Ist die Portionenzahl unbekannt, nimm an, das Rezept ist für
 """
 
 
+_UNREACHABLE = "Die KI ist gerade nicht erreichbar. Bitte später erneut versuchen."
+# Konfigurationsfehler sollen in der App erkennbar sein, nicht nur im Log.
+_STATUS_HINTS = {
+    401: "Die KI hat den Zugang abgelehnt. Bitte AI_API_KEY prüfen.",
+    403: "Die KI hat den Zugang abgelehnt. Bitte AI_API_KEY prüfen.",
+    404: "Das KI-Modell wurde nicht gefunden. Bitte AI_MODEL und AI_BASE_URL prüfen.",
+    429: "Die KI ist gerade ausgelastet. Bitte in einer Minute erneut versuchen.",
+}
+
+
 class OpenAICompatibleProvider:
     available = True
 
@@ -155,9 +165,13 @@ class OpenAICompatibleProvider:
                     resp = await self._complete(c, user_msg, {"type": "json_object"})
                 resp.raise_for_status()
                 content = resp.json()["choices"][0]["message"]["content"]
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            log.warning("KI-Anfrage fehlgeschlagen (HTTP %s): %s", status, exc.response.text[:500])
+            raise Unavailable(_STATUS_HINTS.get(status, _UNREACHABLE))
         except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
             log.warning("KI-Anfrage fehlgeschlagen: %s", exc)
-            raise Unavailable("Die KI ist gerade nicht erreichbar. Bitte später erneut versuchen.")
+            raise Unavailable(_UNREACHABLE)
         return parse_draft(content)
 
 

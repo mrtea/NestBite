@@ -71,3 +71,11 @@ def test_errors_become_unavailable():
         parse_draft("kein json")
     with pytest.raises(Unavailable):
         run(NullAIProvider().draft_recipe("x"))
+
+
+def test_config_errors_get_specific_message():
+    provider = OpenAICompatibleProvider(
+        settings(), transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))
+    )
+    with pytest.raises(Unavailable, match="AI_MODEL"):
+        run(provider.draft_recipe("x"))

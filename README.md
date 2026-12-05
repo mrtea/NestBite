@@ -75,7 +75,7 @@ Alle Einstellungen kommen aus Umgebungsvariablen. Die Vorlage ist
 | Anbieter | `AI_BASE_URL` | `AI_MODEL` (Beispiel) |
 |---|---|---|
 | OpenAI | `https://api.openai.com/v1` | `gpt-4o-mini` |
-| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.5-flash` |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-3.5-flash-lite` |
 | Ollama | `http://<host>:11434/v1` (Key beliebig, z. B. `ollama`) | `llama3.1` |
 | LM Studio | `http://<host>:1234/v1` (Key beliebig) | geladenes Modell |
 
