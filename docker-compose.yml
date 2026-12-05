@@ -1,7 +1,8 @@
 # Familien-Essensplaner auf docker.example.com (Arcane-GitOps, Einzeldatei-Modus).
-# Image wird aus diesem Repo gebaut und in die Gitea-Container-Registry
-# gepusht (README, Abschnitt "Deployment"). Vor dem ersten Deploy den
-# Digest des gepushten Images unten eintragen (AGENTS.md, Regel 5).
+# Image baut GitHub Actions (.github/workflows/image.yml) und pusht es nach
+# ghcr.io/mrtea/essensplaner und, mit Secrets, nach gitea.example.com
+# (README, Abschnitt "Deployment"). Vor dem ersten Deploy Tag + Digest
+# des gepushten Images unten eintragen (AGENTS.md, Regel 5).
 # Pangolin-Resource zeigt auf essensplaner:8000 im Netz pangolin.
 # Secrets nur als ${VAR}; Werte in der Arcane-Projekt-.env (und Vaultwarden).
 name: essensplaner
