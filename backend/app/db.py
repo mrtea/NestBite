@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from fastapi import Request
-from sqlalchemy import event
+from sqlalchemy import event, inspect, text
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, SQLModel, create_engine
 
@@ -30,8 +30,27 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
+# Spalten, die nach der ersten produktiven Version dazukamen. create_all legt
+# nur neue Tabellen an; bis Alembic kommt (ROADMAP), ergänzt init_db fehlende
+# Spalten hier per ALTER TABLE ... ADD COLUMN.
+ADDED_COLUMNS: dict[str, dict[str, str]] = {
+    "recipe": {"price_level": "INTEGER NOT NULL DEFAULT 2"},
+}
+
+
+def _add_missing_columns(engine: Engine) -> None:
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, columns in ADDED_COLUMNS.items():
+            existing = {c["name"] for c in insp.get_columns(table)}
+            for name, ddl in columns.items():
+                if name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+
+
 def init_db(engine: Engine) -> None:
     SQLModel.metadata.create_all(engine)
+    _add_missing_columns(engine)
     with Session(engine) as session:
         seed_categories(session)
         session.commit()

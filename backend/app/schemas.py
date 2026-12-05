@@ -75,6 +75,9 @@ class RecipeIn(BaseModel):
     prep_minutes: int | None = Field(default=None, ge=0, le=600)
     category_key: str | None = None
     source: RecipeSource = RecipeSource.MANUAL
+    # Preisstufe 1 (€) bis 3 (€€€); nur Eltern dürfen sie setzen, sonst bleibt
+    # sie unverändert (neue Rezepte: 2)
+    price_level: int | None = Field(default=None, ge=1, le=3)
     ingredients: list[IngredientIn] = Field(default_factory=list, max_length=60)
 
 
@@ -83,6 +86,7 @@ class RecipeSummary(BaseModel):
     title: str
     prep_minutes: int | None
     category_key: str | None
+    price_level: int
     status: RecipeStatus
     source: RecipeSource
     created_by: int | None
@@ -121,6 +125,9 @@ class ProposalOut(BaseModel):
     voters: list[VoterOut]
     my_vote: VoteKind | None
     is_leader: bool
+    # Warum der Vorschlag nicht per Mehrheit gewinnen kann (Budget, Abwechslung,
+    # noch nicht freigegebener Wunsch); Eltern können ihn trotzdem "nehmen".
+    limit_hint: str | None = None
 
 
 class DayOut(BaseModel):
@@ -146,6 +153,9 @@ class WeekOut(BaseModel):
     prev_start: date
     next_start: date
     days: list[DayOut]
+    expensive_used: int  # fixierte €€€-Gerichte in der Woche
+    expensive_max: int
+    my_proposals_left: int | None  # Kontingent des Kindes; None = unbegrenzt
 
 
 class NominateIn(BaseModel):
@@ -172,6 +182,7 @@ class AutoDecideOut(BaseModel):
     decided: list[int]
     ties: list[int]
     empty: list[int]
+    blocked: list[int]
     already: list[int]
 
 

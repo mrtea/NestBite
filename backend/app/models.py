@@ -102,6 +102,8 @@ class Recipe(SQLModel, table=True):
     description: str = ""
     prep_minutes: int | None = None
     category_key: str | None = Field(default=None, foreign_key="category.key")
+    # Preisstufe 1 (€, günstig) bis 3 (€€€, teuer); setzen nur Eltern
+    price_level: int = Field(default=2, ge=1, le=3)
     status: RecipeStatus = RecipeStatus.ACTIVE
     source: RecipeSource = RecipeSource.MANUAL
     created_by: int | None = fk("user.id", ondelete="SET NULL", nullable=True)

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { api, type RecipeStatus, type RecipeSummary } from '../api'
 import { Badge, Button, Card, Empty, PageHeader, Spinner } from '../components/ui'
-import { minutes } from '../format'
+import { minutes, price } from '../format'
 import { useApp } from '../state'
 
 const TABS: { status: RecipeStatus; label: string }[] = [
@@ -59,7 +59,7 @@ export default function RecipesPage() {
                 <div className="min-w-0">
                   <div className="truncate font-semibold">{r.title}</div>
                   <div className="text-sm text-stone-500">
-                    {categoryLabel(r.category_key)} · {r.ingredient_count} Zutaten
+                    {categoryLabel(r.category_key)} · {price(r.price_level)} · {r.ingredient_count} Zutaten
                     {r.source === 'ai' && ' · ✨ KI'}
                     {r.source === 'import' && ' · 🔗 Link'}
                   </div>
