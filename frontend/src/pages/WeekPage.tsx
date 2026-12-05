@@ -49,6 +49,7 @@ export default function WeekPage() {
     const parts = [`${r.decided.length} Tag(e) fixiert`]
     if (r.ties.length) parts.push(`${r.ties.length} im Patt`)
     if (r.empty.length) parts.push(`${r.empty.length} ohne Vorschlag`)
+    if (r.blocked.length) parts.push(`${r.blocked.length} über einer Grenze (bitte selbst wählen)`)
     toast(parts.join(', '))
   }
 
@@ -142,6 +143,9 @@ export default function WeekPage() {
                 Woche fixieren & Einkaufsliste erstellen
               </Button>
               {!allFixed && <p className="text-sm text-stone-500">Zum Fixieren müssen alle 7 Tage fixiert sein.</p>}
+              <p className="text-sm text-stone-500">
+                Teure Gerichte (€€€) diese Woche: {week.expensive_used} von {week.expensive_max}
+              </p>
             </>
           ) : (
             <>

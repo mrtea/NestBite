@@ -25,6 +25,7 @@ from ..schemas import (
     VoterOut,
     WeekOut,
 )
+from ..services.limits import Limits, majority_block, proposals_left, week_usage
 from ..services.planning import week_days
 from ..services.units import format_quantity
 from ..services.voting import day_status, leaders, tally
@@ -47,6 +48,7 @@ def recipe_summary(recipe: Recipe, count: int = 0) -> RecipeSummary:
         title=recipe.title,
         prep_minutes=recipe.prep_minutes,
         category_key=recipe.category_key,
+        price_level=recipe.price_level,
         status=recipe.status,
         source=recipe.source,
         created_by=recipe.created_by,
@@ -77,8 +79,9 @@ def recipe_out(session: Session, recipe: Recipe) -> RecipeOut:
     )
 
 
-def week_out(session: Session, week: WeekPlan, user: User) -> WeekOut:
+def week_out(session: Session, week: WeekPlan, user: User, limits: Limits) -> WeekOut:
     days = week_days(session, week)
+    usage = week_usage(session, week.id)
     day_scores = {d.id: tally(session, d) for d in days}
 
     recipe_ids = {s.proposal.recipe_id for scores in day_scores.values() for s in scores}
@@ -121,6 +124,11 @@ def week_out(session: Session, week: WeekPlan, user: User) -> WeekOut:
                     voters=[VoterOut(user_id=v.user_id, kind=v.kind) for v in pv],
                     my_vote=mine,
                     is_leader=p.id in top_ids,
+                    limit_hint=(
+                        majority_block(limits, usage, day.id, recipes[p.recipe_id])
+                        if day.chosen_proposal_id is None and not p.vetoed
+                        else None
+                    ),
                 )
             )
         chosen = next((s.proposal for s in scores if s.proposal.id == day.chosen_proposal_id), None)
@@ -149,6 +157,9 @@ def week_out(session: Session, week: WeekPlan, user: User) -> WeekOut:
         prev_start=week.week_start - timedelta(days=7),
         next_start=week.week_start + timedelta(days=7),
         days=day_list,
+        expensive_used=usage.expensive_used,
+        expensive_max=limits.expensive_per_week,
+        my_proposals_left=proposals_left(session, limits, week.id, user),
     )
 
 

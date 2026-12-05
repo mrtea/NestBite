@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { api, type Proposal, type RecipeSummary, type VoteKind, type Week } from '../api'
 import { Avatar, Badge, Button, Card, Empty, PageHeader, Sheet, Spinner, useAction } from '../components/ui'
-import { minutes, shortDate, weekday } from '../format'
+import { minutes, price, shortDate, weekday } from '../format'
 import { useApp } from '../state'
 import { useWeek } from '../useWeek'
 import { DayStatusBadge } from './WeekPage'
@@ -84,9 +84,18 @@ export default function DayPage() {
       {day.note && <p className="mb-4 text-amber-700">📌 {day.note}</p>}
 
       {editable && (
-        <Button className="mb-4 w-full" onClick={() => setPicker(true)}>
-          + Gericht vorschlagen
-        </Button>
+        <>
+          <Button className="mb-1 w-full" disabled={week.my_proposals_left === 0} onClick={() => setPicker(true)}>
+            + Gericht vorschlagen
+          </Button>
+          <p className="mb-4 text-center text-sm text-stone-500">
+            {week.my_proposals_left != null &&
+              (week.my_proposals_left === 0
+                ? 'Deine Vorschläge für diese Woche sind aufgebraucht. Zieh einen zurück, um etwas Neues vorzuschlagen.'
+                : `Du kannst diese Woche noch ${week.my_proposals_left} Gericht${week.my_proposals_left === 1 ? '' : 'e'} vorschlagen. `)}
+            {`Teure Gerichte (€€€): ${week.expensive_used} von ${week.expensive_max}.`}
+          </p>
+        </>
       )}
 
       {day.chosen && (
@@ -215,6 +224,7 @@ function ProposalCard(props: {
           </Link>
           <div className="mt-0.5 flex flex-wrap items-center gap-2 text-sm text-stone-500">
             {p.recipe.prep_minutes != null && <span>⏱ {minutes(p.recipe.prep_minutes)}</span>}
+            <PriceBadge level={p.recipe.price_level} />
             {p.recipe.status === 'wish' && <Badge tone="amber">Wunsch</Badge>}
             {p.recipe.ingredient_count === 0 && <Badge tone="red">ohne Zutaten</Badge>}
             {proposer && <span>von {proposer.name}</span>}
@@ -225,6 +235,12 @@ function ProposalCard(props: {
           <div className="text-xs text-stone-500">Punkte</div>
         </div>
       </div>
+
+      {p.limit_hint && editable && (
+        <p className="mt-2 text-sm text-amber-800">
+          ⚠️ {p.limit_hint} {isParent ? 'Du kannst es trotzdem mit „Nehmen“ wählen.' : 'Gewinnt nicht per Mehrheit.'}
+        </p>
+      )}
 
       {p.vetoed && (
         <p className="mt-2 text-sm font-medium text-red-700">
@@ -324,6 +340,7 @@ function RecipePicker(props: {
               <button className="flex w-full items-center justify-between gap-2 py-3 text-left active:bg-stone-50" onClick={() => props.onPick(r)}>
                 <span className="font-medium">{r.title}</span>
                 <span className="flex shrink-0 items-center gap-2 text-sm text-stone-500">
+                  <PriceBadge level={r.price_level} />
                   {r.status === 'wish' && <Badge tone="amber">Wunsch</Badge>}
                   {minutes(r.prep_minutes)}
                 </span>
@@ -335,4 +352,9 @@ function RecipePicker(props: {
       )}
     </Sheet>
   )
+}
+
+function PriceBadge({ level }: { level: number }) {
+  if (level >= 3) return <Badge tone="red">{price(level)}</Badge>
+  return <span className="text-stone-500">{price(level)}</span>
 }

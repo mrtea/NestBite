@@ -28,8 +28,10 @@ def _check_categories(session, body: RecipeIn) -> None:
         raise HTTPException(status_code=400, detail=f"Unbekannte Kategorie: {', '.join(unknown)}")
 
 
-def _apply(session, recipe: Recipe, body: RecipeIn) -> None:
+def _apply(session, recipe: Recipe, body: RecipeIn, user) -> None:
     recipe.title = body.title.strip()
+    if body.price_level is not None and user.role == Role.PARENT:
+        recipe.price_level = body.price_level
     recipe.description = body.description.strip()
     recipe.prep_minutes = body.prep_minutes
     recipe.category_key = body.category_key
@@ -95,7 +97,7 @@ def create_recipe(
         status=RecipeStatus.ACTIVE if user.role == Role.PARENT else RecipeStatus.WISH,
         created_by=user.id,
     )
-    _apply(session, recipe, body)
+    _apply(session, recipe, body, user)
     session.commit()
     if not body.ingredients and ai.available:
         background.add_task(
@@ -112,7 +114,7 @@ def update_recipe(recipe_id: int, body: RecipeIn, session: DB, user: CurrentUser
     ):
         raise HTTPException(status_code=403, detail="Nur eigene Wünsche können bearbeitet werden.")
     _check_categories(session, body)
-    _apply(session, recipe, body)
+    _apply(session, recipe, body, user)
     session.commit()
     return recipe_out(session, recipe)
 

@@ -28,6 +28,16 @@ export function minutes(m: number | null): string {
   return rest ? `${h} h ${rest} min` : `${h} h`
 }
 
+export const PRICE_LEVELS = [
+  { value: 1, label: '€', hint: 'günstig' },
+  { value: 2, label: '€€', hint: 'normal' },
+  { value: 3, label: '€€€', hint: 'teuer' },
+]
+
+export function price(level: number): string {
+  return '€'.repeat(Math.min(3, Math.max(1, level)))
+}
+
 export function dateTime(iso: string | null): string {
   if (!iso) return ''
   return new Date(iso).toLocaleString('de-DE', {

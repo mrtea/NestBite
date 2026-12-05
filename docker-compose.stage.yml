@@ -24,6 +24,10 @@ services:
       AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
       AI_API_KEY: ${AI_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+      # Grenzen für Wünsche, zum Ausprobieren per Projekt-.env änderbar
+      EXPENSIVE_PER_WEEK: ${EXPENSIVE_PER_WEEK:-1}
+      SAME_RECIPE_PER_WEEK: ${SAME_RECIPE_PER_WEEK:-1}
+      CHILD_PROPOSALS_PER_WEEK: ${CHILD_PROPOSALS_PER_WEEK:-7}
       # Bring! bleibt auf Stage aus (kein ${VAR}, damit es auch per .env nicht angeht)
       BRING_EMAIL: ""
       BRING_PASSWORD: ""

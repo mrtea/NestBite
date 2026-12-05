@@ -10,6 +10,8 @@ Regeln:
   Gleichstand an der Spitze (Patt) -> ein Elternteil muss entscheiden.
 - Eltern dürfen jederzeit einen anderen (nicht gesperrten) Vorschlag wählen.
 - Die Woche lässt sich erst fixieren, wenn alle 7 Tage fixiert sind.
+- Grenzen gegen „jeden Tag Sushi“ (Budget, Abwechslung, Kontingent) stehen
+  in limits.py; sie gelten für Kinder und für Mehrheitsentscheidungen.
 """
 
 from dataclasses import dataclass
@@ -34,6 +36,7 @@ from ..models import (
 )
 from .aggregation import rebuild_shopping_list
 from .errors import Conflict, DomainError, Forbidden, NotFound
+from .limits import Limits, check_nomination, majority_block, week_usage
 from .planning import week_days
 
 POINTS = {VoteKind.UP: 1, VoteKind.FAVORITE: 2}
@@ -100,7 +103,9 @@ def get_proposal(session: Session, proposal_id: int) -> tuple[Proposal, DayPlan]
 # --------------------------------------------------------------------------- proposals
 
 
-def nominate(session: Session, day: DayPlan, recipe_id: int, user: User) -> Proposal:
+def nominate(
+    session: Session, day: DayPlan, recipe_id: int, user: User, limits: Limits
+) -> Proposal:
     _require_open_day(session, day)
     recipe = session.get(Recipe, recipe_id)
     if not recipe or recipe.status == RecipeStatus.ARCHIVED:
@@ -110,6 +115,7 @@ def nominate(session: Session, day: DayPlan, recipe_id: int, user: User) -> Prop
     ).first()
     if existing:
         raise Conflict("Dieses Gericht ist für den Tag schon vorgeschlagen.")
+    check_nomination(session, limits, day, recipe, user)
     proposal = Proposal(day_id=day.id, recipe_id=recipe_id, proposed_by=user.id)
     session.add(proposal)
     session.flush()
@@ -228,11 +234,22 @@ def _clear_decision(day: DayPlan) -> None:
     day.decided_at = None
 
 
+def _majority_block(session: Session, limits: Limits, day: DayPlan, proposal: Proposal) -> str | None:
+    recipe = session.get(Recipe, proposal.recipe_id)
+    assert recipe is not None
+    return majority_block(limits, week_usage(session, day.week_id), day.id, recipe)
+
+
 def decide_day(
-    session: Session, day: DayPlan, parent: User, proposal_id: int | None = None
+    session: Session,
+    day: DayPlan,
+    parent: User,
+    limits: Limits,
+    proposal_id: int | None = None,
 ) -> DayPlan:
     """Fixiert einen Tag. Ohne proposal_id entscheidet die Mehrheit; bei Patt
-    wird ein Conflict mit den Kandidaten ausgelöst."""
+    wird ein Conflict mit den Kandidaten ausgelöst. Verletzt der Sieger eine
+    Grenze (limits.py), muss ein Elternteil ausdrücklich wählen."""
     _require_planning(session, day)
     top = leaders(tally(session, day))
 
@@ -245,6 +262,11 @@ def decide_day(
                 tie=[p.id for p in top],
             )
         chosen, decision = top[0], Decision.VOTES
+        reason = _majority_block(session, limits, day, chosen)
+        if reason:
+            raise Conflict(
+                f"{reason} Bitte ein Gericht mit „Nehmen“ auswählen.", blocked=[chosen.id]
+            )
     else:
         chosen = session.get(Proposal, proposal_id)
         if not chosen or chosen.day_id != day.id:
@@ -275,12 +297,21 @@ def reopen_day(session: Session, day: DayPlan) -> None:
     session.flush()
 
 
-def auto_decide_week(session: Session, week: WeekPlan, parent: User) -> dict[str, list[int]]:
+def auto_decide_week(
+    session: Session, week: WeekPlan, parent: User, limits: Limits
+) -> dict[str, list[int]]:
     """Fixiert alle Tage mit eindeutigem Ergebnis. Liefert, welche Tage
-    entschieden wurden, welche im Patt stehen und welche leer sind."""
+    entschieden wurden, welche im Patt stehen, welche leer sind und bei
+    welchen der Sieger eine Grenze verletzt (Eltern müssen wählen)."""
     if week.status != WeekStatus.PLANNING:
         raise Conflict("Die Woche ist bereits fixiert.")
-    result: dict[str, list[int]] = {"decided": [], "ties": [], "empty": [], "already": []}
+    result: dict[str, list[int]] = {
+        "decided": [],
+        "ties": [],
+        "empty": [],
+        "blocked": [],
+        "already": [],
+    }
     for day in week_days(session, week):
         if day.chosen_proposal_id is not None:
             result["already"].append(day.id)
@@ -290,8 +321,10 @@ def auto_decide_week(session: Session, week: WeekPlan, parent: User) -> dict[str
             result["empty"].append(day.id)
         elif len(top) > 1:
             result["ties"].append(day.id)
+        elif _majority_block(session, limits, day, top[0]):
+            result["blocked"].append(day.id)
         else:
-            decide_day(session, day, parent, top[0].id)
+            decide_day(session, day, parent, limits, top[0].id)
             result["decided"].append(day.id)
     return result
 

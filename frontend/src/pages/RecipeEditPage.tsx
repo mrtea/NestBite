@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { api, type Recipe, type RecipeDraft, type RecipeInput, type RecipeSource } from '../api'
 import { Badge, Button, Card, PageHeader, Spinner, useAction, useToast } from '../components/ui'
-import { minutes } from '../format'
+import { minutes, price, PRICE_LEVELS } from '../format'
 import { useApp } from '../state'
 
 interface Row {
@@ -17,11 +17,12 @@ interface Form {
   description: string
   prep_minutes: string
   category_key: string
+  price_level: number
   source: RecipeSource
   rows: Row[]
 }
 
-const EMPTY: Form = { title: '', description: '', prep_minutes: '', category_key: '', source: 'manual', rows: [] }
+const EMPTY: Form = { title: '', description: '', prep_minutes: '', category_key: '', price_level: 2, source: 'manual', rows: [] }
 
 function toForm(r: Recipe): Form {
   return {
@@ -29,6 +30,7 @@ function toForm(r: Recipe): Form {
     description: r.description,
     prep_minutes: r.prep_minutes?.toString() ?? '',
     category_key: r.category_key ?? '',
+    price_level: r.price_level,
     source: r.source,
     rows: r.ingredients.map((i) => ({
       name: i.name,
@@ -49,6 +51,7 @@ function toInput(f: Form): RecipeInput {
     description: f.description.trim(),
     prep_minutes: f.prep_minutes ? Math.round(num(f.prep_minutes) ?? 0) : null,
     category_key: f.category_key || null,
+    price_level: f.price_level,
     source: f.source,
     ingredients: f.rows
       .filter((r) => r.name.trim())
@@ -56,8 +59,9 @@ function toInput(f: Form): RecipeInput {
   }
 }
 
-function fromDraft(d: RecipeDraft, source: RecipeSource): Form {
+function fromDraft(d: RecipeDraft, source: RecipeSource, price_level: number): Form {
   return {
+    price_level,
     title: d.title,
     description: d.description,
     prep_minutes: d.prep_minutes?.toString() ?? '',
@@ -142,7 +146,7 @@ export default function RecipeEditPage() {
     if (!text) return toast('Bitte zuerst ein Gericht eintippen.', 'error')
     const d = await run(() => api.aiDraft(text))
     if (!d) return
-    setForm(fromDraft(d, 'ai'))
+    setForm(fromDraft(d, 'ai', form.price_level))
     toast('Vorschlag erstellt – bitte kurz prüfen.')
   }
 
@@ -152,7 +156,7 @@ export default function RecipeEditPage() {
     const d = await run(() => api.importUrl(url))
     if (!d) return
     // Ein bestehender Name (z. B. vom Wunsch eines Kindes) bleibt erhalten.
-    setForm({ ...fromDraft(d, 'import'), title: form.title.trim() || d.title })
+    setForm({ ...fromDraft(d, 'import', form.price_level), title: form.title.trim() || d.title })
     setLink('')
     toast(`${d.ingredients.length} Zutaten übernommen – bitte kurz prüfen.`)
   }
@@ -211,6 +215,7 @@ export default function RecipeEditPage() {
           <p className="text-stone-500">
             {categoryLabel(recipe.category_key)}
             {recipe.prep_minutes != null && ` · ⏱ ${minutes(recipe.prep_minutes)}`}
+            {` · ${price(recipe.price_level)}`}
           </p>
           {recipe.description && <Linkified text={recipe.description} />}
           <h3 className="mt-4 mb-2 font-semibold">Zutaten für 4 Personen</h3>
@@ -315,6 +320,26 @@ export default function RecipeEditPage() {
                   </option>
                 ))}
               </select>
+            </div>
+            <div>
+              <div className="mb-1 text-sm font-semibold">Preis</div>
+              <div className="grid grid-cols-3 gap-1 rounded-xl bg-stone-200 p-1" role="radiogroup" aria-label="Preisstufe">
+                {PRICE_LEVELS.map((p) => (
+                  <button
+                    key={p.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={form.price_level === p.value}
+                    onClick={() => set({ price_level: p.value })}
+                    className={`rounded-lg py-1.5 text-sm font-semibold ${form.price_level === p.value ? 'bg-white shadow-sm' : 'text-stone-600'}`}
+                  >
+                    {p.label} <span className="font-normal text-stone-500">{p.hint}</span>
+                  </button>
+                ))}
+              </div>
+              {recipe?.status === 'wish' && (
+                <p className="mt-1 text-sm text-stone-500">Vor dem Übernehmen in den Pool bitte den Preis prüfen.</p>
+              )}
             </div>
             <textarea className="field" rows={3} placeholder="Kurzbeschreibung (optional)" value={form.description} onChange={(e) => set({ description: e.target.value })} />
           </Card>

@@ -19,6 +19,7 @@ KI-gestützte Zutatenlisten und Übertragung der Einkaufsliste nach **Bring!**.
 | Rezept aus Link übernehmen (Chefkoch, Blogs …), auf 4 Personen umgerechnet | ✅ | – |
 | Veto einlegen, bei Patt entscheiden, Tag/Woche fixieren | ✅ | – |
 | Rezepte verwalten, Wünsche in den Pool übernehmen, archivieren | ✅ | nur eigene Wünsche bearbeiten |
+| Preisstufe (€ / €€ / €€€) eines Rezepts festlegen | ✅ | – |
 | Einkaufsliste: Vorrat abhaken, ergänzen, **An Bring! senden** | ✅ | nur ansehen |
 | Familienmitglieder und PINs verwalten | ✅ | eigene PIN ändern |
 
@@ -34,6 +35,21 @@ KI-gestützte Zutatenlisten und Übertragung der Einkaufsliste nach **Bring!**.
    = `1 kg`) und gruppiert sie nach Supermarkt-Bereich.
 5. Eltern haken ab, was schon im Vorrat ist, und senden den Rest mit
    Mengenangabe als Spezifikation an die Bring!-Liste.
+
+**Grenzen für Wünsche (damit es nicht jeden Tag Sushi gibt)**
+
+| Regel | Standard | Wirkung |
+|---|---|---|
+| Wochenbudget für teure Gerichte | 1 × €€€ | Ist es ausgeschöpft, gewinnt kein weiteres €€€-Gericht per Mehrheit, und Kinder können keines mehr vorschlagen. |
+| Abwechslung | 1 × pro Woche | Dasselbe Gericht gewinnt pro Woche nur einmal per Mehrheit. |
+| Freigabe | immer | Ein Wunsch gewinnt erst per Mehrheit, wenn die Eltern ihn in den Pool übernommen haben. Dabei setzen sie die Preisstufe. |
+| Vorschlags-Kontingent | 7 je Kind und Woche | Wer sein Kontingent aufgebraucht hat, muss erst einen Vorschlag zurückziehen. |
+
+Eltern sind von allen Grenzen ausgenommen: Mit „Nehmen“ wählen sie bewusst
+auch ein Gericht über dem Budget, etwa zum Geburtstag. „Per Mehrheit
+fixieren“ und „Tage mit klarer Mehrheit fixieren“ lassen solche Tage offen
+und zeigen am Vorschlag den Grund an. Neue und bestehende Rezepte haben die
+Preisstufe €€, bis die Eltern sie ändern.
 
 **Wünsche ohne Zutaten**
 
@@ -68,6 +84,9 @@ Alle Einstellungen kommen aus Umgebungsvariablen. Die Vorlage ist
 | `AI_MODEL` | `gpt-4o-mini` | Modellname |
 | `BRING_EMAIL` / `BRING_PASSWORD` | leer | Bring!-Zugang; ohne ist der Export ausgeblendet |
 | `BRING_LIST_NAME` | `Zuhause` | Name der Zielliste, wie in der Bring!-App |
+| `EXPENSIVE_PER_WEEK` | `1` | teure Gerichte (€€€) pro Woche per Mehrheit |
+| `SAME_RECIPE_PER_WEEK` | `1` | wie oft dasselbe Gericht pro Woche per Mehrheit (`0` = beliebig) |
+| `CHILD_PROPOSALS_PER_WEEK` | `7` | Vorschläge je Kind und Woche (`0` = unbegrenzt) |
 
 **KI-Endpunkte** (Structured Output per `response_format: json_schema`, bei
 älteren Servern automatischer Rückfall auf `json_object`):
@@ -256,7 +275,7 @@ backend/app/
   schemas.py         API-Ein-/Ausgabemodelle
   api/               HTTP-Routen (auth, users, recipes, weeks, shopping) + presenters
   services/          Fachlogik: voting, planning, aggregation, units, auth,
-                     ai_provider, bring_service, offers (Andockpunkt Angebote)
+                     limits, ai_provider, bring_service, offers (Andockpunkt Angebote)
 backend/tests/       pytest (Ablauf einer Woche, Aggregation, KI-Provider)
 frontend/src/
   api.ts             typisierter API-Client

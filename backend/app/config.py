@@ -24,6 +24,12 @@ class Settings(BaseSettings):
     login_max_failures: int = 5
     login_lock_minutes: int = 10
 
+    # Grenzen für Wünsche (siehe services/limits.py). Gelten für Kinder und
+    # Mehrheitsentscheidungen; Eltern können per "Nehmen" abweichen.
+    expensive_per_week: int = 1  # teure Gerichte (€€€) pro Woche
+    same_recipe_per_week: int = 1  # wie oft dasselbe Gericht pro Woche (0 = beliebig)
+    child_proposals_per_week: int = 7  # Vorschläge je Kind und Woche (0 = unbegrenzt)
+
     # KI (OpenAI-kompatible Chat-Completions-API); ohne Key ist die KI aus
     ai_base_url: str = "https://api.openai.com/v1"
     ai_api_key: str = ""

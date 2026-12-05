@@ -80,12 +80,17 @@ def test_full_week_flow(family):
     w = mama.post(f"/api/days/{tue}/decide", json={}).json()
     assert w["days"][1]["chosen"]["title"] == "Spaghetti Bolognese"
 
-    # Restliche Tage: je ein Vorschlag, automatisch entscheiden
+    # Restliche Tage: je ein Vorschlag. Bolognese gibt es schon am Dienstag,
+    # per Mehrheit also nicht noch einmal (Abwechslung); Mama nimmt sie bewusst.
     for day in w["days"][2:]:
         mama.post(f"/api/days/{day['id']}/proposals", json={"recipe_id": pool["Spaghetti Bolognese"]})
     assert lena.post(f"/api/weeks/{week['id']}/fix").status_code == 403
     auto = mama.post(f"/api/weeks/{week['id']}/auto-decide").json()
-    assert len(auto["decided"]) == 5 and auto["ties"] == []
+    assert auto["decided"] == [] and len(auto["blocked"]) == 5 and auto["ties"] == []
+    for day in mama.get("/api/weeks").json()["days"][2:]:
+        prop = day["proposals"][0]
+        assert prop["limit_hint"] == "„Spaghetti Bolognese“ gibt es diese Woche schon."
+        mama.post(f"/api/days/{day['id']}/decide", json={"proposal_id": prop["id"]})
     fixed = mama.post(f"/api/weeks/{week['id']}/fix").json()
     assert fixed["week"]["status"] == "fixed" and fixed["warnings"] == []
 

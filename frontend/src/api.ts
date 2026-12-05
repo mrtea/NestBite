@@ -45,6 +45,7 @@ export interface RecipeSummary {
   title: string
   prep_minutes: number | null
   category_key: string | null
+  price_level: number // 1 = €, 2 = €€, 3 = €€€
   status: RecipeStatus
   source: RecipeSource
   created_by: number | null
@@ -62,6 +63,7 @@ export interface RecipeInput {
   prep_minutes: number | null
   category_key: string | null
   source: RecipeSource
+  price_level?: number // nur Eltern; Kinder lassen es weg
   ingredients: Ingredient[]
 }
 
@@ -78,6 +80,7 @@ export interface Proposal {
   voters: { user_id: number; kind: VoteKind }[]
   my_vote: VoteKind | null
   is_leader: boolean
+  limit_hint: string | null
 }
 
 export interface Day {
@@ -103,6 +106,9 @@ export interface Week {
   prev_start: string
   next_start: string
   days: Day[]
+  expensive_used: number
+  expensive_max: number
+  my_proposals_left: number | null
 }
 
 export interface ShoppingItem {
@@ -198,7 +204,7 @@ export const api = {
 
   week: (start?: string) => get<Week>(`/weeks${start ? `?start=${start}` : ''}`),
   autoDecide: (weekId: number) =>
-    post<{ decided: number[]; ties: number[]; empty: number[] }>(`/weeks/${weekId}/auto-decide`),
+    post<{ decided: number[]; ties: number[]; empty: number[]; blocked: number[] }>(`/weeks/${weekId}/auto-decide`),
   fixWeek: (weekId: number) => post<{ week: Week; warnings: string[] }>(`/weeks/${weekId}/fix`),
   reopenWeek: (weekId: number) => post<Week>(`/weeks/${weekId}/reopen`),
   setNote: (dayId: number, note: string) => patch<Week>(`/days/${dayId}`, { note }),
