@@ -88,13 +88,16 @@ export default function DayPage() {
           <Button className="mb-1 w-full" disabled={week.my_proposals_left === 0} onClick={() => setPicker(true)}>
             + Gericht vorschlagen
           </Button>
-          <p className="mb-4 text-center text-sm text-stone-500">
-            {week.my_proposals_left != null &&
-              (week.my_proposals_left === 0
-                ? 'Deine Vorschläge für diese Woche sind aufgebraucht. Zieh einen zurück, um etwas Neues vorzuschlagen.'
-                : `Du kannst diese Woche noch ${week.my_proposals_left} Gericht${week.my_proposals_left === 1 ? '' : 'e'} vorschlagen. `)}
-            {`Teure Gerichte (€€€): ${week.expensive_used} von ${week.expensive_max}.`}
-          </p>
+          <div className="mb-4 space-y-0.5 text-center text-sm text-stone-500">
+            {week.my_proposals_left != null && (
+              <p>
+                {week.my_proposals_left === 0
+                  ? 'Deine Vorschläge für diese Woche sind aufgebraucht. Zieh einen zurück, um etwas Neues vorzuschlagen.'
+                  : `Du kannst diese Woche noch ${week.my_proposals_left} Gericht${week.my_proposals_left === 1 ? '' : 'e'} vorschlagen.`}
+              </p>
+            )}
+            <p>{`Teure Gerichte (€€€): ${week.expensive_used} von ${week.expensive_max}.`}</p>
+          </div>
         </>
       )}
 
