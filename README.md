@@ -193,6 +193,46 @@ Heimnetz beschränken.
 `/opt/containers/essensplaner/data/essensplaner.db` (SQLite im WAL-Modus). Sie
 gehört in das bestehende Restic-Backup des VPS.
 
+## Stage-Umgebung (`essensplaner.stage.example.com`)
+
+Stage folgt `main` automatisch, die Produktion nur Versions-Tags:
+
+```
+PR auf GitHub mergen
+  → image.yml baut ghcr.io/mrtea/essensplaner:main
+  → Job "Stage aktualisieren" trägt den Digest per Bot-Commit in docker-compose.stage.yml ein
+  → Commit nach Gitea gespiegelt → Gitea-Webhook → Arcane-Projekt essensplaner-stage
+Release: Tag vX.Y.Z → Image X.Y.Z → PR für docker-compose.yml → Arcane-Projekt essensplaner
+```
+
+| | Stage | Produktion |
+|---|---|---|
+| Compose-Datei | [`docker-compose.stage.yml`](docker-compose.stage.yml) | [`docker-compose.yml`](docker-compose.yml) |
+| Arcane-Projekt | `essensplaner-stage` | `essensplaner` |
+| Container | `essensplaner-stage` | `essensplaner` |
+| Daten | `/opt/containers/essensplaner-stage/data` | `/opt/containers/essensplaner/data` |
+| Bring! | fest aus | aus der Projekt-`.env` |
+| Zugang | Pangolin-SSO (Member, Vollzugriff) | noch offen |
+
+**Gitea-Spiegel:** Arcane synchronisiert wie bei allen Stacks aus
+`gitea.example.com/Docker/essensplaner`. Weil PRs auf GitHub gemergt werden,
+spiegelt [`.github/workflows/mirror.yml`](.github/workflows/mirror.yml) `main`
+und die Tags nach Gitea. Den Bot-Commit des Stage-Updates pusht der Stage-Job
+selbst, weil Pushes mit `GITHUB_TOKEN` keine Workflows auslösen. Beide brauchen
+die Repository-Secrets `GITEA_MIRROR_USER` und `GITEA_MIRROR_TOKEN`
+(Gitea-Token mit Scope `write:repository`).
+
+**Einmalig einrichten:**
+
+1. GitHub-Secrets `GITEA_MIRROR_USER` und `GITEA_MIRROR_TOKEN` setzen.
+2. Auf dem VPS: `install -d -o 10001 -g 10001 /opt/containers/essensplaner-stage/data`
+3. In Arcane (Environment `docker.example.com`): Projekt `essensplaner-stage` mit
+   GitOps-Sync auf `Docker/essensplaner`, Branch `main`, Datei
+   `docker-compose.stage.yml`; Webhook in Gitea eintragen (Branch-Filter `main`,
+   Event `push`); Registry-Zugang für `ghcr.io` (GitHub-Token mit `read:packages`).
+4. Projekt-`.env`: `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` (Bring! bleibt aus).
+5. Pangolin-Resource `essensplaner-stage` im Repo `Docker/pangolin-blueprint`.
+
 ## Auf dem iPhone installieren (PWA)
 
 1. Die App-Adresse in **Safari** öffnen (andere Browser bieten die Funktion

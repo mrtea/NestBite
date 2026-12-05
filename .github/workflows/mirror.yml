@@ -1,0 +1,60 @@
+name: Spiegel nach Gitea
+
+# Arcane deployt aus gitea.example.com/Docker/essensplaner (wie alle Stacks).
+# PRs werden auf GitHub gemergt; dieser Workflow schiebt danach main und die
+# Versions-Tags nach Gitea, damit Gitea-Webhook und Arcane-Sync den Stand sehen.
+#
+# Bot-Commits des Stage-Updates (image.yml) lösen keine Workflows aus; die
+# pusht der Stage-Job deshalb selbst nach Gitea.
+#
+# Secrets: GITEA_MIRROR_USER und GITEA_MIRROR_TOKEN (Gitea-Token mit Scope
+# write:repository). Ohne Secrets wird mit Warnung übersprungen.
+# Kein Force-Push: Weicht Gitea ab, schlägt der Lauf sichtbar fehl.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitea-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: main und Tags spiegeln
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITEA_USER: ${{ secrets.GITEA_MIRROR_USER }}
+      GITEA_TOKEN: ${{ secrets.GITEA_MIRROR_TOKEN }}
+    steps:
+      - name: Secrets prüfen
+        id: check
+        run: |
+          if [ -z "$GITEA_USER" ] || [ -z "$GITEA_TOKEN" ]; then
+            echo "::warning::Secrets GITEA_MIRROR_USER/GITEA_MIRROR_TOKEN fehlen: nichts gespiegelt."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.check.outputs.ok == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Nach Gitea pushen
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          git fetch -q origin main
+          git push "https://${GITEA_USER}:${GITEA_TOKEN}@gitea.example.com/Docker/essensplaner.git" \
+            refs/remotes/origin/main:refs/heads/main \
+            'refs/tags/v*:refs/tags/v*'
+          echo "main ($(git rev-parse --short origin/main)) und Tags nach Gitea gespiegelt." >> "$GITHUB_STEP_SUMMARY"

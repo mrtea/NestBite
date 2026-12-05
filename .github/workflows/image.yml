@@ -3,7 +3,10 @@ name: Image
 # Testet und baut das Container-Image auf GitHub Actions.
 #
 # - Pull Request:  Tests + Image-Build zur Kontrolle, kein Push
-# - Push auf main: Image-Tags "main" und "sha-<kurz>"
+# - Push auf main: Image-Tags "main" und "sha-<kurz>", danach Stage aktualisieren:
+#                  Digest per Bot-Commit in docker-compose.stage.yml, Commit nach Gitea
+#                  spiegeln (Secrets GITEA_MIRROR_USER/GITEA_MIRROR_TOKEN); der Gitea-Webhook
+#                  löst den Redeploy des Arcane-Projekts essensplaner-stage aus
 # - Tag v1.2.3:    Image-Tags "1.2.3", "1.2" und "latest" (für docker-compose.yml per Digest pinnen),
 #                  bewusst ohne "sha-<kurz>", das kommt nur vom Lauf auf dem Branch
 #
@@ -14,11 +17,15 @@ name: Image
 #
 # Actions sind per Commit-SHA gepinnt (Kommentar = Version).
 
+# Reine Compose- und Doku-Änderungen ändern das Image nicht und bauen nichts
+# (für Tags gelten Pfadfilter nicht).
 on:
   push:
     branches: [main]
     tags: ["v*"]
+    paths-ignore: ["docker-compose*.yml", "**.md"]
   pull_request:
+    paths-ignore: ["docker-compose*.yml", "**.md"]
   workflow_dispatch:
 
 permissions:
@@ -67,6 +74,8 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     permissions:
       contents: read
       packages: write
@@ -168,4 +177,79 @@ jobs:
               [ -n "$tag" ] && echo "${tag}@${DIGEST}"
             done <<< "$TAGS"
             echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  stage:
+    name: Stage aktualisieren
+    needs: image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: stage-update
+      cancel-in-progress: false
+    env:
+      DIGEST: ${{ needs.image.outputs.digest }}
+      GITEA_USER: ${{ secrets.GITEA_MIRROR_USER }}
+      GITEA_TOKEN: ${{ secrets.GITEA_MIRROR_TOKEN }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Digest in docker-compose.stage.yml eintragen
+        id: update
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Kein gültiger Digest: '$DIGEST'"; exit 1; }
+          # Hat main seit diesem Commit Änderungen bekommen, die selbst einen
+          # Build auslösen (also nicht nur Compose/Doku), baut deren Lauf ein
+          # neueres Image; dieses hier soll Stage nicht überholen.
+          newer=$(git diff --name-only "${GITHUB_SHA}" HEAD | grep -cvE '^docker-compose[^/]*\.yml$|\.md$' || true)
+          if [ "$newer" -gt 0 ]; then
+            echo "::notice::main ist schon weiter als ${GITHUB_SHA::7}, Stage-Update übersprungen."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:main@${DIGEST}"
+          sed -i -E "s|^(    image: )ghcr\.io/[^ ]+:main@sha256:[0-9a-f]{64}\$|\1${image}|" docker-compose.stage.yml
+          grep -qF "image: ${image}" docker-compose.stage.yml || { echo "::error::Image-Zeile in docker-compose.stage.yml nicht gefunden"; exit 1; }
+          if git diff --quiet; then
+            echo "::notice::Stage nutzt diesen Digest schon."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit nach GitHub pushen
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -am "Stage: main@${DIGEST:7:12} (${GITHUB_SHA::7})"
+          for attempt in 1 2 3; do
+            git push origin HEAD:main && exit 0
+            echo "Push abgelehnt, main hat sich bewegt; neu aufsetzen (Versuch $attempt)"
+            git pull -q --rebase origin main
+          done
+          echo "::error::Push nach main dreimal abgelehnt"; exit 1
+
+      - name: Nach Gitea spiegeln
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          if [ -z "$GITEA_USER" ] || [ -z "$GITEA_TOKEN" ]; then
+            echo "::warning::Secrets GITEA_MIRROR_USER/GITEA_MIRROR_TOKEN fehlen: Stage wird nicht deployt."
+            exit 0
+          fi
+          git push -q "https://${GITEA_USER}:${GITEA_TOKEN}@gitea.example.com/Docker/essensplaner.git" HEAD:refs/heads/main
+          {
+            echo "### Stage aktualisiert"
+            echo
+            echo "\`ghcr.io/${GITHUB_REPOSITORY,,}:main@${DIGEST}\` (Commit ${GITHUB_SHA::7}) nach GitHub und Gitea gepusht."
           } >> "$GITHUB_STEP_SUMMARY"

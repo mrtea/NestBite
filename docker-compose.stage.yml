@@ -1,0 +1,58 @@
+# Familien-Essensplaner, STAGE-Umgebung auf docker.example.com
+# (Arcane-Projekt essensplaner-stage, GitOps-Einzeldatei-Modus).
+#
+# Stage folgt main: Nach jedem Image-Build auf main trägt der Workflow
+# .github/workflows/image.yml den neuen Digest unten per Bot-Commit ein
+# und spiegelt den Commit nach Gitea; der Webhook löst den Redeploy aus.
+# Die Image-Zeile deshalb nicht von Hand ändern.
+#
+# Unterschiede zur Produktion (docker-compose.yml):
+# - eigener Projekt-/Containername und eigenes Datenverzeichnis
+# - Bring! fest deaktiviert, damit Tests nicht auf der echten Liste landen
+# - Pangolin-Resource essensplaner.stage.example.com -> essensplaner-stage:8000, hinter SSO
+# Secrets nur als ${VAR}; Werte in der Arcane-Projekt-.env (und Vaultwarden).
+name: essensplaner-stage
+
+services:
+  app:
+    image: ghcr.io/mrtea/essensplaner:main@sha256:4c875d35227c8d24a53a37e3689a8b5d7059d23a58e05dd6e2e432322654c4b8
+    container_name: essensplaner-stage
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Berlin
+      COOKIE_SECURE: "true"
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+      # Bring! bleibt auf Stage aus (kein ${VAR}, damit es auch per .env nicht angeht)
+      BRING_EMAIL: ""
+      BRING_PASSWORD: ""
+    volumes:
+      # Vor dem ersten Deploy anlegen: install -d -o 10001 -g 10001 /opt/containers/essensplaner-stage/data
+      - /opt/containers/essensplaner-stage/data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - pangolin
+
+networks:
+  pangolin:
+    external: true
