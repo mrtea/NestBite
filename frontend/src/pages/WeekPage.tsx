@@ -93,8 +93,11 @@ export default function WeekPage() {
         {week.days.map((day) => {
           const isToday = day.date === meta.today
           const top = day.proposals.filter((p) => p.is_leader && !p.vetoed)
+          // Leerer Tag in der Planung: direkt die Gerichtsauswahl öffnen
+          const pickNow = week.status === 'planning' && !day.chosen && day.proposals.length === 0
+          const to = `/tag/${day.id}${query}${pickNow ? `${query ? '&' : '?'}vorschlagen=1` : ''}`
           return (
-            <Link key={day.id} to={`/tag/${day.id}${query}`} className="block">
+            <Link key={day.id} to={to} className="block">
               <Card className={`active:bg-stone-50 ${isToday ? 'ring-2 ring-brand-500' : ''}`}>
                 <div className="mb-1 flex items-center justify-between">
                   <div>
