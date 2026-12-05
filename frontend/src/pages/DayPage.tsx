@@ -1,0 +1,298 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { api, type Proposal, type RecipeSummary, type VoteKind, type Week } from '../api'
+import { Avatar, Badge, Button, Card, Empty, PageHeader, Sheet, Spinner, useAction } from '../components/ui'
+import { minutes, shortDate, weekday } from '../format'
+import { useApp } from '../state'
+import { useWeek } from '../useWeek'
+import { DayStatusBadge } from './WeekPage'
+
+export default function DayPage() {
+  const { dayId } = useParams()
+  const navigate = useNavigate()
+  const { isParent, user, userById, meta } = useApp()
+  const { week, setWeek, error } = useWeek()
+  const [run, busy] = useAction()
+  const [picker, setPicker] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+
+  const day = week?.days.find((d) => d.id === Number(dayId))
+  const query = week && week.week_start !== meta?.next_week_start ? `?woche=${week.week_start}` : ''
+
+  if (error) return <Empty>Konnte nicht geladen werden.</Empty>
+  if (!week) return <Spinner />
+  if (!day) {
+    return (
+      <Empty>
+        Tag nicht gefunden. <Link to="/" className="text-brand-700 underline">Zur Woche</Link>
+      </Empty>
+    )
+  }
+
+  const editable = week.status === 'planning' && day.status !== 'fixed'
+  const apply = async (fn: () => Promise<Week>, msg?: string) => {
+    const w = await run(fn, msg)
+    if (w) setWeek(w)
+  }
+
+  const vote = (p: Proposal, kind: VoteKind) => apply(() => api.vote(p.id, p.my_vote === kind ? null : kind))
+  const veto = (p: Proposal) => {
+    const reason = prompt(`Veto gegen „${p.recipe.title}“? Begründung (optional):`)
+    if (reason === null) return
+    apply(() => api.veto(p.id, reason), 'Veto eingelegt.')
+  }
+
+  const decisionText = () => {
+    const who = userById(day.decided_by)?.name ?? 'Eltern'
+    if (day.decision === 'votes') return 'per Mehrheit'
+    if (day.decision === 'tiebreak') return `Patt – entschieden von ${who}`
+    return `entschieden von ${who}`
+  }
+
+  return (
+    <>
+      <PageHeader title={`${weekday(day.date)}, ${shortDate(day.date)}`}>
+        <Button variant="ghost" onClick={() => navigate(`/${query}`)}>
+          ‹ Woche
+        </Button>
+      </PageHeader>
+
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <DayStatusBadge day={day} />
+        <span className="text-sm text-stone-500">Hauptmahlzeit ab 16 Uhr · 4 Personen</span>
+      </div>
+
+      {isParent && week.status === 'planning' ? (
+        <div className="mb-4 flex gap-2">
+          <input
+            className="field"
+            placeholder="Notiz, z. B. Homeoffice oder Training"
+            value={note ?? day.note}
+            maxLength={120}
+            onChange={(e) => setNote(e.target.value)}
+          />
+          {note !== null && note !== day.note && (
+            <Button onClick={() => apply(() => api.setNote(day.id, note)).then(() => setNote(null))}>OK</Button>
+          )}
+        </div>
+      ) : (
+        day.note && <p className="mb-4 text-amber-700">📌 {day.note}</p>
+      )}
+
+      {day.chosen && (
+        <Card className="mb-4 bg-brand-50 ring-brand-200">
+          <div className="text-sm font-semibold text-brand-800">Es gibt:</div>
+          <Link to={`/rezepte/${day.chosen.id}`} className="text-2xl font-bold">
+            {day.chosen.title}
+          </Link>
+          <div className="mt-1 text-sm text-stone-600">
+            {day.chosen.prep_minutes != null && `⏱ ${minutes(day.chosen.prep_minutes)} · `}
+            {decisionText()}
+          </div>
+          {isParent && week.status === 'planning' && (
+            <Button variant="secondary" className="mt-3" disabled={busy} onClick={() => apply(() => api.reopenDay(day.id))}>
+              Wieder zur Abstimmung öffnen
+            </Button>
+          )}
+        </Card>
+      )}
+
+      {day.tie && isParent && (
+        <Card className="mb-4 bg-amber-50 ring-amber-200">
+          <b>Patt!</b> Mehrere Gerichte haben gleich viele Punkte. Wähle unten mit „Nehmen“ eines aus.
+        </Card>
+      )}
+
+      <div className="space-y-3">
+        {day.proposals.map((p) => (
+          <ProposalCard
+            key={p.id}
+            p={p}
+            chosen={p.id === day.chosen_proposal_id}
+            editable={editable}
+            canRemove={editable && (isParent || p.proposed_by === user?.id)}
+            isParent={isParent && week.status === 'planning'}
+            busy={busy}
+            onVote={(k) => vote(p, k)}
+            onVeto={() => veto(p)}
+            onLiftVeto={() => apply(() => api.liftVeto(p.id))}
+            onChoose={() => apply(() => api.decide(day.id, p.id), 'Tag fixiert.')}
+            onRemove={() => confirm('Vorschlag zurückziehen?') && apply(() => api.removeProposal(p.id))}
+          />
+        ))}
+        {day.proposals.length === 0 && <Empty>Noch keine Vorschläge. Was wollt ihr essen?</Empty>}
+      </div>
+
+      {editable && (
+        <div className="mt-6 grid gap-3">
+          <Button onClick={() => setPicker(true)}>+ Gericht vorschlagen</Button>
+          {isParent && day.proposals.length > 0 && !day.tie && (
+            <Button variant="secondary" disabled={busy} onClick={() => apply(() => api.decide(day.id), 'Tag fixiert.')}>
+              Per Mehrheit fixieren
+            </Button>
+          )}
+        </div>
+      )}
+
+      <RecipePicker
+        open={picker}
+        onClose={() => setPicker(false)}
+        exclude={day.proposals.map((p) => p.recipe.id)}
+        onPick={async (r) => {
+          setPicker(false)
+          await apply(() => api.nominate(day.id, r.id), `„${r.title}“ vorgeschlagen.`)
+        }}
+        onNewWish={() => navigate(`/rezepte/neu?fuer=${day.id}${query.replace('?', '&')}`)}
+      />
+    </>
+  )
+}
+
+function ProposalCard(props: {
+  p: Proposal
+  chosen: boolean
+  editable: boolean
+  canRemove: boolean
+  isParent: boolean
+  busy: boolean
+  onVote: (k: VoteKind) => void
+  onVeto: () => void
+  onLiftVeto: () => void
+  onChoose: () => void
+  onRemove: () => void
+}) {
+  const { p, chosen, editable, isParent, busy } = props
+  const { userById } = useApp()
+  const proposer = userById(p.proposed_by)
+  const canVote = editable && !p.vetoed
+
+  return (
+    <Card className={`${p.vetoed ? 'opacity-60' : ''} ${chosen ? 'ring-2 ring-brand-500' : ''}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <Link to={`/rezepte/${p.recipe.id}`} className={`text-lg font-semibold ${p.vetoed ? 'line-through' : ''}`}>
+            {p.recipe.title}
+          </Link>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-sm text-stone-500">
+            {p.recipe.prep_minutes != null && <span>⏱ {minutes(p.recipe.prep_minutes)}</span>}
+            {p.recipe.status === 'wish' && <Badge tone="amber">Wunsch</Badge>}
+            {p.recipe.ingredient_count === 0 && <Badge tone="red">ohne Zutaten</Badge>}
+            {proposer && <span>von {proposer.name}</span>}
+          </div>
+        </div>
+        <div className="text-right">
+          <div className="text-2xl font-bold">{p.score}</div>
+          <div className="text-xs text-stone-500">Punkte</div>
+        </div>
+      </div>
+
+      {p.vetoed && (
+        <p className="mt-2 text-sm font-medium text-red-700">
+          🚫 Veto{p.veto_reason ? `: ${p.veto_reason}` : ''}
+        </p>
+      )}
+
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        {p.voters.map((v) => {
+          const u = userById(v.user_id)
+          return u ? (
+            <span key={v.user_id} className="relative">
+              <Avatar user={u} size="sm" />
+              {v.kind === 'favorite' && <span className="absolute -top-1.5 -right-1.5 text-xs">⭐</span>}
+            </span>
+          ) : null
+        })}
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button
+          variant={p.my_vote === 'up' ? 'primary' : 'secondary'}
+          disabled={!canVote || busy}
+          onClick={() => props.onVote('up')}
+          aria-pressed={p.my_vote === 'up'}
+        >
+          👍 {p.ups}
+        </Button>
+        <Button
+          variant={p.my_vote === 'favorite' ? 'primary' : 'secondary'}
+          disabled={!canVote || busy}
+          onClick={() => props.onVote('favorite')}
+          aria-pressed={p.my_vote === 'favorite'}
+          title="Favorit: 2 Punkte, einer pro Tag"
+        >
+          ⭐ {p.favorites}
+        </Button>
+        {isParent && !p.vetoed && !chosen && (
+          <Button variant="secondary" disabled={busy} onClick={props.onChoose}>
+            Nehmen
+          </Button>
+        )}
+        {isParent &&
+          (p.vetoed ? (
+            <Button variant="ghost" disabled={busy} onClick={props.onLiftVeto}>
+              Veto aufheben
+            </Button>
+          ) : (
+            <Button variant="ghost" className="text-red-700" disabled={busy} onClick={props.onVeto}>
+              Veto
+            </Button>
+          ))}
+        {props.canRemove && (
+          <Button variant="ghost" className="ml-auto text-stone-500" disabled={busy} onClick={props.onRemove} aria-label="Zurückziehen">
+            🗑
+          </Button>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+function RecipePicker(props: {
+  open: boolean
+  onClose: () => void
+  exclude: number[]
+  onPick: (r: RecipeSummary) => void
+  onNewWish: () => void
+}) {
+  const [recipes, setRecipes] = useState<RecipeSummary[] | null>(null)
+  const [q, setQ] = useState('')
+
+  useEffect(() => {
+    if (props.open) api.recipes().then(setRecipes).catch(() => setRecipes([]))
+  }, [props.open])
+
+  const list = useMemo(
+    () =>
+      (recipes ?? [])
+        .filter((r) => !props.exclude.includes(r.id))
+        .filter((r) => r.title.toLowerCase().includes(q.trim().toLowerCase())),
+    [recipes, q, props.exclude],
+  )
+
+  return (
+    <Sheet open={props.open} onClose={props.onClose} title="Gericht vorschlagen">
+      <input className="field mb-3" placeholder="Suchen …" value={q} onChange={(e) => setQ(e.target.value)} />
+      <Button variant="secondary" className="mb-3 w-full" onClick={props.onNewWish}>
+        ✨ Neuen Wunsch eintragen
+      </Button>
+      {!recipes ? (
+        <Spinner />
+      ) : (
+        <ul className="divide-y divide-stone-100">
+          {list.map((r) => (
+            <li key={r.id}>
+              <button className="flex w-full items-center justify-between gap-2 py-3 text-left active:bg-stone-50" onClick={() => props.onPick(r)}>
+                <span className="font-medium">{r.title}</span>
+                <span className="flex shrink-0 items-center gap-2 text-sm text-stone-500">
+                  {r.status === 'wish' && <Badge tone="amber">Wunsch</Badge>}
+                  {minutes(r.prep_minutes)}
+                </span>
+              </button>
+            </li>
+          ))}
+          {list.length === 0 && <Empty>Nichts gefunden – trag einen neuen Wunsch ein!</Empty>}
+        </ul>
+      )}
+    </Sheet>
+  )
+}

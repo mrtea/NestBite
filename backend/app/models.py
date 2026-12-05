@@ -1,0 +1,200 @@
+"""Datenbankmodelle (SQLModel/SQLAlchemy, SQLite).
+
+Bewusst ohne ORM-Relationships: Die Services laden, was sie brauchen,
+mit expliziten Abfragen. Das hält die Modelle einfach und die Abfragen
+nachvollziehbar.
+"""
+
+from datetime import date, datetime, timezone
+from enum import StrEnum
+
+from sqlalchemy import Column, ForeignKey, Integer, UniqueConstraint
+from sqlmodel import Field, SQLModel
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def fk(target: str, ondelete: str = "CASCADE", nullable: bool = False, index: bool = True):
+    """Fremdschlüssel mit ON DELETE-Verhalten (SQLite braucht PRAGMA foreign_keys)."""
+    return Field(
+        default=None,
+        sa_column=Column(
+            Integer, ForeignKey(target, ondelete=ondelete), nullable=nullable, index=index
+        ),
+    )
+
+
+class Role(StrEnum):
+    PARENT = "parent"
+    CHILD = "child"
+
+
+class RecipeStatus(StrEnum):
+    WISH = "wish"  # von einem Kind eingereicht, noch nicht von den Eltern übernommen
+    ACTIVE = "active"  # Teil des Rezept-Pools
+    ARCHIVED = "archived"
+
+
+class RecipeSource(StrEnum):
+    MANUAL = "manual"
+    AI = "ai"
+
+
+class WeekStatus(StrEnum):
+    PLANNING = "planning"
+    FIXED = "fixed"
+    SYNCED = "synced"  # Einkaufsliste wurde an Bring! gesendet
+
+
+class DayStatus(StrEnum):
+    OPEN = "open"  # noch kein Vorschlag
+    VOTING = "voting"  # Vorschläge vorhanden, Abstimmung läuft
+    FIXED = "fixed"
+
+
+class Decision(StrEnum):
+    VOTES = "votes"  # eindeutige Mehrheit
+    TIEBREAK = "tiebreak"  # Patt, Elternteil hat entschieden
+    PARENT = "parent"  # Elternteil hat abweichend von der Mehrheit entschieden
+
+
+class VoteKind(StrEnum):
+    UP = "up"  # 1 Punkt
+    FAVORITE = "favorite"  # 2 Punkte, höchstens einer pro Person und Tag
+
+
+class User(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(unique=True, max_length=40)
+    role: Role
+    pin_hash: str
+    color: str = Field(default="#16a34a", max_length=9)
+    failed_logins: int = 0
+    locked_until: datetime | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class AuthSession(SQLModel, table=True):
+    __tablename__ = "auth_session"
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = fk("user.id")
+    token_hash: str = Field(unique=True, index=True)
+    expires_at: datetime
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Category(SQLModel, table=True):
+    """Supermarkt-Bereich. Eigene Tabelle, damit später Markt-spezifische
+    Zuordnungen (Gang-Reihenfolge, Angebots-Mapping) andocken können."""
+
+    key: str = Field(primary_key=True, max_length=40)
+    label: str
+    sort_order: int = 0
+
+
+class Recipe(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    title: str = Field(index=True, max_length=120)
+    description: str = ""
+    prep_minutes: int | None = None
+    category_key: str | None = Field(default=None, foreign_key="category.key")
+    status: RecipeStatus = RecipeStatus.ACTIVE
+    source: RecipeSource = RecipeSource.MANUAL
+    created_by: int | None = fk("user.id", ondelete="SET NULL", nullable=True)
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class RecipeIngredient(SQLModel, table=True):
+    __tablename__ = "recipe_ingredient"
+
+    id: int | None = Field(default=None, primary_key=True)
+    recipe_id: int = fk("recipe.id")
+    name: str = Field(max_length=80)
+    quantity: float | None = None  # Menge für 4 Personen; None = "nach Bedarf"
+    unit: str = Field(default="", max_length=20)
+    category_key: str | None = Field(default=None, foreign_key="category.key")
+    position: int = 0
+
+
+class WeekPlan(SQLModel, table=True):
+    __tablename__ = "week_plan"
+
+    id: int | None = Field(default=None, primary_key=True)
+    week_start: date = Field(unique=True, index=True)  # immer ein Montag
+    status: WeekStatus = WeekStatus.PLANNING
+    fixed_at: datetime | None = None
+    fixed_by: int | None = fk("user.id", ondelete="SET NULL", nullable=True, index=False)
+    synced_at: datetime | None = None
+
+
+class DayPlan(SQLModel, table=True):
+    """Eine gemeinsame Hauptmahlzeit (ab 16 Uhr) an einem Tag."""
+
+    __tablename__ = "day_plan"
+    __table_args__ = (UniqueConstraint("week_id", "date"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    week_id: int = fk("week_plan.id")
+    date: date
+    note: str = Field(default="", max_length=120)  # z. B. "Homeoffice", "Training bis 18 Uhr"
+    # Kein FK, um den Zyklus day_plan <-> proposal zu vermeiden; die
+    # Services halten die Referenz konsistent.
+    chosen_proposal_id: int | None = None
+    decision: Decision | None = None
+    decided_by: int | None = fk("user.id", ondelete="SET NULL", nullable=True, index=False)
+    decided_at: datetime | None = None
+
+
+class Proposal(SQLModel, table=True):
+    __table_args__ = (UniqueConstraint("day_id", "recipe_id"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    day_id: int = fk("day_plan.id")
+    recipe_id: int = fk("recipe.id")
+    proposed_by: int | None = fk("user.id", ondelete="SET NULL", nullable=True, index=False)
+    vetoed: bool = False
+    vetoed_by: int | None = fk("user.id", ondelete="SET NULL", nullable=True, index=False)
+    veto_reason: str = Field(default="", max_length=200)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Vote(SQLModel, table=True):
+    __table_args__ = (UniqueConstraint("proposal_id", "user_id"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    proposal_id: int = fk("proposal.id")
+    user_id: int = fk("user.id")
+    kind: VoteKind = VoteKind.UP
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class ShoppingItem(SQLModel, table=True):
+    __tablename__ = "shopping_item"
+
+    id: int | None = Field(default=None, primary_key=True)
+    week_id: int = fk("week_plan.id")
+    name: str = Field(max_length=80)
+    quantity: float | None = None
+    unit: str = ""
+    category_key: str | None = Field(default=None, foreign_key="category.key")
+    # JSON-Liste der Rezepttitel, aus denen die Zutat stammt (nur Anzeige)
+    sources: str = "[]"
+    in_pantry: bool = False  # "haben wir schon" -> wird nicht an Bring! gesendet
+    manual: bool = False  # von Hand ergänzt, bleibt bei Neuberechnung erhalten
+    synced_at: datetime | None = None
+
+
+class BringSyncLog(SQLModel, table=True):
+    __tablename__ = "bring_sync_log"
+
+    id: int | None = Field(default=None, primary_key=True)
+    week_id: int = fk("week_plan.id")
+    user_id: int | None = fk("user.id", ondelete="SET NULL", nullable=True, index=False)
+    at: datetime = Field(default_factory=utcnow)
+    item_count: int = 0
+    ok: bool = True
+    error: str = ""

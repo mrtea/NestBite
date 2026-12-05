@@ -1,0 +1,28 @@
+[project]
+name = "essensplaner"
+version = "0.1.0"
+description = "Familien-Essensplaner: Wochenplanung, Abstimmung, KI-Zutaten und Bring!-Export"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.165",
+    "uvicorn[standard]>=0.38",
+    "sqlmodel>=0.0.50",
+    "pydantic-settings>=2.12",
+    "argon2-cffi>=25.1",
+    "httpx>=0.28",
+    "aiohttp>=3.14",
+    "bring-api>=1.1.2",
+    "tzdata>=2025.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

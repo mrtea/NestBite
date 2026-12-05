@@ -1,0 +1,51 @@
+# Familien-Essensplaner auf docker.example.com (Arcane-GitOps, Einzeldatei-Modus).
+# Image wird aus diesem Repo gebaut und in die Gitea-Container-Registry
+# gepusht (README, Abschnitt "Deployment"). Vor dem ersten Deploy den
+# Digest des gepushten Images unten eintragen (AGENTS.md, Regel 5).
+# Pangolin-Resource zeigt auf essensplaner:8000 im Netz pangolin.
+# Secrets nur als ${VAR}; Werte in der Arcane-Projekt-.env (und Vaultwarden).
+name: essensplaner
+
+services:
+  app:
+    image: gitea.example.com/docker/essensplaner:0.1.0  # TODO: @sha256:<Digest nach erstem Push>
+    container_name: essensplaner
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Berlin
+      COOKIE_SECURE: "true"
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+      BRING_EMAIL: ${BRING_EMAIL:-}
+      BRING_PASSWORD: ${BRING_PASSWORD:-}
+      BRING_LIST_NAME: ${BRING_LIST_NAME:-Zuhause}
+    volumes:
+      # Vor dem ersten Deploy anlegen: install -d -o 10001 -g 10001 /opt/containers/essensplaner/data
+      - /opt/containers/essensplaner/data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - pangolin
+
+networks:
+  pangolin:
+    external: true

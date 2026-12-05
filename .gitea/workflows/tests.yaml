@@ -1,0 +1,63 @@
+name: Tests
+
+# Backend-Tests (pytest) und Frontend-Build (TypeScript + Vite) bei jedem PR.
+# uv-Installation wie in Docker/ci-templates (Version + SHA256 gepinnt).
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  UV_VERSION: "0.12.18"
+  UV_SHA256_X64: "89eadd7c76fc063887959510d5ba0ab1264dfd5f1143b925ddb73021a40acf16"
+  UV_SHA256_ARM64: "afb6291f3f0a6b4521fc67b947822506c41dde5b60d2189dd8f3695b2ac8c9e7"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  backend:
+    name: Backend (pytest)
+    runs-on: ubuntu-latest
+    container:
+      image: node:24.22.3-bookworm@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            x86_64)  triple=x86_64-unknown-linux-gnu;  sha="$UV_SHA256_X64" ;;
+            aarch64) triple=aarch64-unknown-linux-gnu; sha="$UV_SHA256_ARM64" ;;
+            *) echo "Nicht unterstuetzte Architektur: $(uname -m)"; exit 1 ;;
+          esac
+          curl -fsSL -o /tmp/uv.tgz \
+            "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${triple}.tar.gz"
+          echo "${sha}  /tmp/uv.tgz" | sha256sum -c -
+          tar -xzf /tmp/uv.tgz -C /usr/local/bin --strip-components=1 "uv-${triple}/uv"
+
+      - name: pytest
+        working-directory: backend
+        run: uv run --frozen --python 3.13 python -m pytest -q -p no:cacheprovider
+
+  frontend:
+    name: Frontend (build)
+    runs-on: ubuntu-latest
+    container:
+      image: node:24.22.3-bookworm@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: npm ci + build
+        working-directory: frontend
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run lint
+          npm run build

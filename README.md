@@ -1,0 +1,187 @@
+# Familien-Essensplaner
+
+Selbstgehostete Web-App (PWA) für die gemeinsame Abendessen-Planung einer
+Familie: Wochenplan für die Folgewoche (Montag bis Sonntag, eine Hauptmahlzeit
+ab 16 Uhr für 4 Personen), Wünsche und Abstimmung, Eltern-Veto,
+KI-gestützte Zutatenlisten und Übertragung der Einkaufsliste nach **Bring!**.
+
+- **Backend:** Python 3.13, FastAPI, SQLModel, SQLite (`backend/`)
+- **Frontend:** React 19, Vite, Tailwind CSS 4, `vite-plugin-pwa` (`frontend/`)
+- **Betrieb:** ein Container. FastAPI liefert die API unter `/api` und das
+  gebaute Frontend unter `/` aus. Die Daten liegen in `/data/essensplaner.db`.
+
+## Funktionen
+
+| Bereich | Eltern | Kinder |
+|---|---|---|
+| Wochenplan ansehen, Gerichte vorschlagen, abstimmen (👍 = 1 Punkt, ⭐ = 2 Punkte, ein Favorit pro Tag) | ✅ | ✅ |
+| Neuen Essenswunsch eintragen (optional mit KI-Zutaten) | ✅ (direkt im Pool) | ✅ (als „Wunsch“) |
+| Veto einlegen, bei Patt entscheiden, Tag/Woche fixieren | ✅ | – |
+| Rezepte verwalten, Wünsche in den Pool übernehmen, archivieren | ✅ | nur eigene Wünsche bearbeiten |
+| Einkaufsliste: Vorrat abhaken, ergänzen, **An Bring! senden** | ✅ | nur ansehen |
+| Familienmitglieder und PINs verwalten | ✅ | eigene PIN ändern |
+
+**Ablauf einer Woche**
+
+1. Alle schlagen für die Tage der Folgewoche Gerichte aus dem Pool vor oder
+   tragen neue Wünsche ein. Wer vorschlägt, stimmt automatisch mit 👍 dafür.
+2. Alle stimmen ab. Eltern können per Veto einen Vorschlag aus der Wertung
+   nehmen. Bei Gleichstand an der Spitze (Patt) entscheidet ein Elternteil.
+3. „Tage mit klarer Mehrheit fixieren“ erledigt alle eindeutigen Tage auf
+   einmal. Danach „Woche fixieren & Einkaufsliste erstellen“.
+4. Das Backend summiert die Zutaten aller 7 Tage (`500 g` + `0,5 kg` Nudeln
+   = `1 kg`) und gruppiert sie nach Supermarkt-Bereich.
+5. Eltern haken ab, was schon im Vorrat ist, und senden den Rest mit
+   Mengenangabe als Spezifikation an die Bring!-Liste.
+
+## Konfiguration
+
+Alle Einstellungen kommen aus Umgebungsvariablen. Die Vorlage ist
+[`env.example`](env.example), alles ist optional:
+
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `TZ` | `Europe/Berlin` | Zeitzone für „nächste Woche“ und „heute“ |
+| `DATABASE_URL` | `sqlite:////data/essensplaner.db` | SQLAlchemy-URL |
+| `COOKIE_SECURE` | `true` | Session-Cookie nur über HTTPS; lokal ohne TLS `false` |
+| `SESSION_DAYS` | `90` | Gültigkeit einer Anmeldung |
+| `LOGIN_MAX_FAILURES` / `LOGIN_LOCK_MINUTES` | `5` / `10` | Sperre nach falschen PINs |
+| `AI_BASE_URL` | `https://api.openai.com/v1` | OpenAI-kompatibler Endpunkt |
+| `AI_API_KEY` | leer | ohne Key keine KI, die App arbeitet rein manuell |
+| `AI_MODEL` | `gpt-4o-mini` | Modellname |
+| `BRING_EMAIL` / `BRING_PASSWORD` | leer | Bring!-Zugang; ohne ist der Export ausgeblendet |
+| `BRING_LIST_NAME` | `Zuhause` | Name der Zielliste, wie in der Bring!-App |
+
+**KI-Endpunkte** (Structured Output per `response_format: json_schema`, bei
+älteren Servern automatischer Rückfall auf `json_object`):
+
+| Anbieter | `AI_BASE_URL` | `AI_MODEL` (Beispiel) |
+|---|---|---|
+| OpenAI | `https://api.openai.com/v1` | `gpt-4o-mini` |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.5-flash` |
+| Ollama | `http://<host>:11434/v1` (Key beliebig, z. B. `ollama`) | `llama3.1` |
+| LM Studio | `http://<host>:1234/v1` (Key beliebig) | geladenes Modell |
+
+> **Bring!:** `bring-api` ist eine inoffizielle Bibliothek. Am besten ein
+> eigenes Bring!-Konto für die App anlegen und die Familienliste damit teilen.
+
+## Lokale Entwicklung
+
+Voraussetzungen: [uv](https://docs.astral.sh/uv/) und Node.js 24.
+
+```bash
+# Backend (http://127.0.0.1:8000, API-Doku unter /api/docs)
+cd backend
+cp ../env.example .env          # COOKIE_SECURE=false setzen
+echo 'DATABASE_URL=sqlite:///./data/essensplaner.db' >> .env
+uv run uvicorn app.main:create_app --factory --reload
+
+# Frontend mit Hot Reload (http://localhost:5173, /api wird an :8000 weitergeleitet)
+cd frontend
+npm ci
+npm run dev
+```
+
+Beim ersten Aufruf erscheint die **Ersteinrichtung**. Dort legst du die
+Familienmitglieder mit Rolle und 4-stelliger PIN an. Optional entstehen dabei
+drei Beispielrezepte.
+
+Tests und Build:
+
+```bash
+cd backend && uv run pytest
+cd frontend && npm run lint && npm run build
+```
+
+App-Icons neu erzeugen (aus `frontend/public/logo.svg`): `npm run icons`.
+
+## Docker
+
+Lokal mit selbst gebautem Image:
+
+```bash
+cp env.example .env             # COOKIE_SECURE=false für http://localhost
+docker compose -f docker-compose.local.yml up --build
+```
+
+Das [`Dockerfile`](Dockerfile) arbeitet mehrstufig:
+
+1. Node baut das Frontend.
+2. uv installiert die Python-Abhängigkeiten aus `uv.lock`.
+3. Ein schlankes Python-Image läuft als Benutzer `10001` mit Healthcheck auf
+   `/api/health`.
+
+Alle Basis-Images sind per Digest gepinnt.
+
+## Deployment im Homelab (`docker.example.com`)
+
+[`docker-compose.yml`](docker-compose.yml) folgt den Regeln aus `AGENTS.md`:
+
+- Image per Digest gepinnt
+- absoluter Bind-Mount
+- Secrets nur als `${VAR}`
+- Netz `pangolin` (extern)
+
+Arcane synchronisiert nur die Compose-Datei, deshalb muss das Image vorher in
+einer Registry liegen:
+
+```bash
+# 1. Image bauen und in die Gitea-Container-Registry pushen
+docker login gitea.example.com
+docker buildx build --platform linux/amd64 \
+  -t gitea.example.com/docker/essensplaner:0.1.0 --push .
+# 2. Digest des gepushten Images in docker-compose.yml eintragen
+docker buildx imagetools inspect gitea.example.com/docker/essensplaner:0.1.0
+# 3. Datenverzeichnis auf dem VPS anlegen
+install -d -o 10001 -g 10001 /opt/containers/essensplaner/data
+```
+
+Danach:
+
+1. Arcane-Projekt `essensplaner` mit GitOps-Sync auf dieses Repo anlegen.
+2. Die Variablen aus `env.example` in die Projekt-`.env` eintragen, Secrets
+   zusätzlich in Vaultwarden ablegen.
+3. Die Pangolin-Resource (Blueprint) auf `essensplaner:8000` einrichten.
+
+**Pangolin-SSO:** Die App hat ein eigenes Login per Profil und PIN, mit Sperre
+nach Fehlversuchen. Mit Pangolin-SSO davor müssen sich die Kinder zusätzlich
+anmelden. Ohne SSO ist die App öffentlich erreichbar und nur durch die PINs
+geschützt. Alternativ lässt sich der Zugriff per Pangolin-Regel auf das
+Heimnetz beschränken.
+
+**Backup:** Die einzige Datei mit Zustand ist
+`/opt/containers/essensplaner/data/essensplaner.db` (SQLite im WAL-Modus). Sie
+gehört in das bestehende Restic-Backup des VPS.
+
+## Auf dem iPhone installieren (PWA)
+
+1. Die App-Adresse in **Safari** öffnen (andere Browser bieten die Funktion
+   unter iOS nicht immer an).
+2. Unten auf **Teilen** tippen (Quadrat mit Pfeil nach oben).
+3. **„Zum Home-Bildschirm“** wählen und mit **Hinzufügen** bestätigen.
+4. Die App startet ab jetzt über das grüne Teller-Icon im Vollbild, wie eine
+   normale App. Einmal mit Profil und PIN anmelden, dann bleibt die Anmeldung
+   90 Tage bestehen.
+
+Updates kommen automatisch: Beim nächsten Öffnen lädt der Service Worker die
+neue Version.
+
+## Projektstruktur
+
+```
+backend/app/
+  main.py            App-Fabrik, Fehlerbehandlung, Auslieferung des Frontends
+  config.py          Einstellungen aus Umgebungsvariablen
+  models.py          Datenbanktabellen (SQLModel)
+  schemas.py         API-Ein-/Ausgabemodelle
+  api/               HTTP-Routen (auth, users, recipes, weeks, shopping) + presenters
+  services/          Fachlogik: voting, planning, aggregation, units, auth,
+                     ai_provider, bring_service, offers (Andockpunkt Angebote)
+backend/tests/       pytest (Ablauf einer Woche, Aggregation, KI-Provider)
+frontend/src/
+  api.ts             typisierter API-Client
+  pages/             Setup, Login, Woche, Tag, Rezepte, Rezept, Einkauf, Familie
+  components/ui.tsx  UI-Bausteine (Button, Sheet, PIN-Pad, Toasts)
+```
+
+Weiterentwicklung: siehe [ROADMAP.md](ROADMAP.md).

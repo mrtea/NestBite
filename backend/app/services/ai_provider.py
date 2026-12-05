@@ -1,0 +1,174 @@
+"""KI-Anbindung für Rezeptentwürfe über eine OpenAI-kompatible Chat-Completions-API.
+
+Funktioniert mit OpenAI, dem OpenAI-Endpunkt von Google Gemini
+(https://generativelanguage.googleapis.com/v1beta/openai), LM Studio und Ollama
+(http://<host>:11434/v1). Ohne AI_API_KEY wird der NullProvider verwendet:
+Die App läuft dann ohne KI und ohne Fehlermeldung weiter.
+"""
+
+import json
+import logging
+from typing import Protocol
+
+import httpx
+from pydantic import BaseModel, Field, ValidationError
+
+from ..config import Settings
+from ..seed import CATEGORIES, CATEGORY_KEYS, DEFAULT_CATEGORY
+from .errors import DomainError, Unavailable
+from .units import KNOWN_UNITS
+
+log = logging.getLogger(__name__)
+
+
+class IngredientDraft(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    quantity: float | None = None
+    unit: str = ""
+    category_key: str = DEFAULT_CATEGORY
+
+
+class RecipeDraft(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    description: str = ""
+    prep_minutes: int | None = Field(default=None, ge=0, le=600)
+    category_key: str = DEFAULT_CATEGORY
+    ingredients: list[IngredientDraft] = Field(default_factory=list)
+
+
+class AIProvider(Protocol):
+    @property
+    def available(self) -> bool: ...
+
+    async def draft_recipe(self, wish: str) -> RecipeDraft: ...
+
+
+class NullAIProvider:
+    available = False
+
+    async def draft_recipe(self, wish: str) -> RecipeDraft:
+        raise Unavailable("Keine KI konfiguriert. Bitte Zutaten von Hand eintragen.")
+
+
+_JSON_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["title", "description", "prep_minutes", "category_key", "ingredients"],
+    "properties": {
+        "title": {"type": "string"},
+        "description": {"type": "string"},
+        "prep_minutes": {"type": "integer"},
+        "category_key": {"type": "string", "enum": sorted(CATEGORY_KEYS)},
+        "ingredients": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["name", "quantity", "unit", "category_key"],
+                "properties": {
+                    "name": {"type": "string"},
+                    "quantity": {"type": ["number", "null"]},
+                    "unit": {"type": "string"},
+                    "category_key": {"type": "string", "enum": sorted(CATEGORY_KEYS)},
+                },
+            },
+        },
+    },
+}
+
+_SYSTEM_PROMPT = f"""Du hilfst einer Familie (2 Erwachsene, 2 Kinder) beim Essensplan.
+Zu einem Gerichtswunsch erstellst du ein alltagstaugliches Rezept für genau 4 Personen
+als JSON nach dem vorgegebenen Schema.
+
+Regeln:
+- title: kurzer, üblicher deutscher Gerichtsname (Tippfehler korrigieren).
+- description: 1 bis 2 Sätze zur Zubereitung.
+- prep_minutes: realistische Gesamtzeit inklusive Kochen, ganze Minuten.
+- ingredients: alle Zutaten, die man einkaufen muss, Mengen für 4 Personen.
+  Grundvorräte (Salz, Pfeffer, Öl, Wasser) mit quantity null aufführen.
+- unit: bevorzugt eine dieser Einheiten: {", ".join(u for u in KNOWN_UNITS if u)}.
+  Für Stückzahlen "Stk". Gewichte in g, Flüssigkeiten in ml.
+- category_key: Supermarkt-Bereich, einer von:
+  {"; ".join(f"{k} = {label}" for k, label in CATEGORIES)}.
+- name: Zutat im Singular bzw. wie im Supermarkt üblich, ohne Mengenangaben.
+Antworte ausschließlich mit dem JSON-Objekt."""
+
+
+class OpenAICompatibleProvider:
+    available = True
+
+    def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None):
+        self._base = settings.ai_base_url.rstrip("/")
+        self._key = settings.ai_api_key
+        self._model = settings.ai_model
+        self._timeout = settings.ai_timeout_seconds
+        self._transport = transport
+
+    async def _complete(self, client: httpx.AsyncClient, wish: str, response_format: dict):
+        return await client.post(
+            f"{self._base}/chat/completions",
+            headers={"Authorization": f"Bearer {self._key}"},
+            json={
+                "model": self._model,
+                "temperature": 0.3,
+                "messages": [
+                    {"role": "system", "content": _SYSTEM_PROMPT},
+                    {"role": "user", "content": f"Gerichtswunsch: {wish}"},
+                ],
+                "response_format": response_format,
+            },
+        )
+
+    async def draft_recipe(self, wish: str) -> RecipeDraft:
+        wish = wish.strip()
+        if not wish:
+            raise DomainError("Bitte ein Gericht eingeben.")
+        structured = {
+            "type": "json_schema",
+            "json_schema": {"name": "recipe", "strict": True, "schema": _JSON_SCHEMA},
+        }
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as c:
+                resp = await self._complete(c, wish, structured)
+                if resp.status_code == 400:
+                    # Manche Server (ältere Ollama/LM-Studio-Versionen) kennen kein
+                    # json_schema -> mit einfachem JSON-Modus erneut versuchen.
+                    resp = await self._complete(c, wish, {"type": "json_object"})
+                resp.raise_for_status()
+                content = resp.json()["choices"][0]["message"]["content"]
+        except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
+            log.warning("KI-Anfrage fehlgeschlagen: %s", exc)
+            raise Unavailable("Die KI ist gerade nicht erreichbar. Bitte später erneut versuchen.")
+        return parse_draft(content)
+
+
+def _strip_code_fence(text: str) -> str:
+    text = text.strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else ""
+        text = text.rsplit("```", 1)[0]
+    return text.strip()
+
+
+def parse_draft(content: str) -> RecipeDraft:
+    try:
+        data = json.loads(_strip_code_fence(content))
+        draft = RecipeDraft.model_validate(data)
+    except (json.JSONDecodeError, ValidationError) as exc:
+        log.warning("KI-Antwort nicht verwertbar: %s", exc)
+        raise Unavailable("Die KI-Antwort war unbrauchbar. Bitte erneut versuchen.")
+    # Unbekannte Kategorien auf "Sonstiges" abbilden statt zu scheitern
+    if draft.category_key not in CATEGORY_KEYS:
+        draft.category_key = DEFAULT_CATEGORY
+    for ing in draft.ingredients:
+        if ing.category_key not in CATEGORY_KEYS:
+            ing.category_key = DEFAULT_CATEGORY
+        if ing.quantity is not None and ing.quantity <= 0:
+            ing.quantity = None
+    return draft
+
+
+def build_ai_provider(settings: Settings) -> AIProvider:
+    if settings.ai_enabled:
+        return OpenAICompatibleProvider(settings)
+    return NullAIProvider()

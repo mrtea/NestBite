@@ -1,0 +1,25 @@
+# Lokaler Start mit Docker (baut das Image selbst):
+#   cp env.example .env   # COOKIE_SECURE=false setzen
+#   docker compose -f docker-compose.local.yml up --build
+#   -> http://localhost:8000
+name: essensplaner-local
+
+services:
+  app:
+    build: .
+    image: essensplaner:local
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    volumes:
+      - essensplaner-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+
+volumes:
+  essensplaner-data:

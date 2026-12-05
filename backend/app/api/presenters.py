@@ -1,0 +1,171 @@
+"""Baut die Antwortmodelle aus den Tabellen (Lesesicht für die UI)."""
+
+import json
+from datetime import timedelta
+
+from sqlalchemy import func
+from sqlmodel import Session, col, select
+
+from ..models import (
+    Category,
+    Recipe,
+    RecipeIngredient,
+    ShoppingItem,
+    User,
+    Vote,
+    WeekPlan,
+)
+from ..schemas import (
+    DayOut,
+    IngredientOut,
+    ProposalOut,
+    RecipeOut,
+    RecipeSummary,
+    ShoppingItemOut,
+    VoterOut,
+    WeekOut,
+)
+from ..services.planning import week_days
+from ..services.units import format_quantity
+from ..services.voting import day_status, leaders, tally
+
+
+def ingredient_counts(session: Session, recipe_ids: list[int]) -> dict[int, int]:
+    if not recipe_ids:
+        return {}
+    rows = session.exec(
+        select(RecipeIngredient.recipe_id, func.count())
+        .where(col(RecipeIngredient.recipe_id).in_(recipe_ids))
+        .group_by(RecipeIngredient.recipe_id)
+    ).all()
+    return {rid: n for rid, n in rows}
+
+
+def recipe_summary(recipe: Recipe, count: int = 0) -> RecipeSummary:
+    return RecipeSummary(
+        id=recipe.id,
+        title=recipe.title,
+        prep_minutes=recipe.prep_minutes,
+        category_key=recipe.category_key,
+        status=recipe.status,
+        source=recipe.source,
+        created_by=recipe.created_by,
+        ingredient_count=count,
+    )
+
+
+def recipe_out(session: Session, recipe: Recipe) -> RecipeOut:
+    ings = session.exec(
+        select(RecipeIngredient)
+        .where(RecipeIngredient.recipe_id == recipe.id)
+        .order_by(RecipeIngredient.position)
+    ).all()
+    summary = recipe_summary(recipe, len(ings))
+    return RecipeOut(
+        **summary.model_dump(),
+        description=recipe.description,
+        ingredients=[
+            IngredientOut(
+                id=i.id,
+                name=i.name,
+                quantity=i.quantity,
+                unit=i.unit,
+                category_key=i.category_key,
+            )
+            for i in ings
+        ],
+    )
+
+
+def week_out(session: Session, week: WeekPlan, user: User) -> WeekOut:
+    days = week_days(session, week)
+    day_scores = {d.id: tally(session, d) for d in days}
+
+    recipe_ids = {s.proposal.recipe_id for scores in day_scores.values() for s in scores}
+    recipes = (
+        {r.id: r for r in session.exec(select(Recipe).where(col(Recipe.id).in_(recipe_ids)))}
+        if recipe_ids
+        else {}
+    )
+    counts = ingredient_counts(session, list(recipe_ids))
+    summaries = {rid: recipe_summary(r, counts.get(rid, 0)) for rid, r in recipes.items()}
+
+    proposal_ids = [s.proposal.id for scores in day_scores.values() for s in scores]
+    votes = (
+        session.exec(select(Vote).where(col(Vote.proposal_id).in_(proposal_ids))).all()
+        if proposal_ids
+        else []
+    )
+
+    day_list = []
+    for day in days:
+        scores = day_scores[day.id]
+        top = leaders(scores)
+        top_ids = {p.id for p in top}
+        proposals = []
+        for s in scores:
+            p = s.proposal
+            pv = [v for v in votes if v.proposal_id == p.id]
+            mine = next((v.kind for v in pv if v.user_id == user.id), None)
+            proposals.append(
+                ProposalOut(
+                    id=p.id,
+                    recipe=summaries[p.recipe_id],
+                    proposed_by=p.proposed_by,
+                    vetoed=p.vetoed,
+                    vetoed_by=p.vetoed_by,
+                    veto_reason=p.veto_reason,
+                    score=s.score,
+                    ups=s.ups,
+                    favorites=s.favorites,
+                    voters=[VoterOut(user_id=v.user_id, kind=v.kind) for v in pv],
+                    my_vote=mine,
+                    is_leader=p.id in top_ids,
+                )
+            )
+        chosen = next((s.proposal for s in scores if s.proposal.id == day.chosen_proposal_id), None)
+        day_list.append(
+            DayOut(
+                id=day.id,
+                date=day.date,
+                note=day.note,
+                status=day_status(day, len(scores)),
+                chosen_proposal_id=day.chosen_proposal_id,
+                chosen=summaries[chosen.recipe_id] if chosen else None,
+                decision=day.decision,
+                decided_by=day.decided_by,
+                tie=day.chosen_proposal_id is None and len(top) > 1,
+                proposals=proposals,
+            )
+        )
+
+    return WeekOut(
+        id=week.id,
+        week_start=week.week_start,
+        week_end=week.week_start + timedelta(days=6),
+        status=week.status,
+        fixed_at=week.fixed_at,
+        synced_at=week.synced_at,
+        prev_start=week.week_start - timedelta(days=7),
+        next_start=week.week_start + timedelta(days=7),
+        days=day_list,
+    )
+
+
+def shopping_item_out(item: ShoppingItem) -> ShoppingItemOut:
+    return ShoppingItemOut(
+        id=item.id,
+        name=item.name,
+        quantity=item.quantity,
+        unit=item.unit,
+        display_quantity=format_quantity(item.quantity, item.unit),
+        category_key=item.category_key,
+        sources=json.loads(item.sources or "[]"),
+        in_pantry=item.in_pantry,
+        manual=item.manual,
+        synced_at=item.synced_at,
+    )
+
+
+def categories(session: Session) -> list[Category]:
+    return list(session.exec(select(Category).order_by(Category.sort_order)))
