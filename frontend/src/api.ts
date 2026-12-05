@@ -140,6 +140,7 @@ export interface RecipeDraft {
   description: string
   prep_minutes: number | null
   category_key: string
+  price_level: number | null // KI-Schätzung; null = keine
   ingredients: { name: string; quantity: number | null; unit: string; category_key: string }[]
 }
 

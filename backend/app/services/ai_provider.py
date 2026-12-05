@@ -33,6 +33,9 @@ class RecipeDraft(BaseModel):
     description: str = ""
     prep_minutes: int | None = Field(default=None, ge=0, le=600)
     category_key: str = DEFAULT_CATEGORY
+    # Geschätzte Preisstufe 1 (€) bis 3 (€€€); None = keine Schätzung
+    # (Import ohne KI). Werte außerhalb 1..3 verwirft parse_draft.
+    price_level: int | None = None
     ingredients: list[IngredientDraft] = Field(default_factory=list)
 
 
@@ -58,12 +61,20 @@ class NullAIProvider:
 _JSON_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["title", "description", "prep_minutes", "category_key", "ingredients"],
+    "required": [
+        "title",
+        "description",
+        "prep_minutes",
+        "category_key",
+        "price_level",
+        "ingredients",
+    ],
     "properties": {
         "title": {"type": "string"},
         "description": {"type": "string"},
         "prep_minutes": {"type": "integer"},
         "category_key": {"type": "string", "enum": sorted(CATEGORY_KEYS)},
+        "price_level": {"type": "integer", "enum": [1, 2, 3]},
         "ingredients": {
             "type": "array",
             "items": {
@@ -96,6 +107,13 @@ Regeln:
 - category_key: Supermarkt-Bereich, einer von:
   {"; ".join(f"{k} = {label}" for k, label in CATEGORIES)}.
 - name: Zutat im Singular bzw. wie im Supermarkt üblich, ohne Mengenangaben.
+- price_level: Einkaufskosten für die 4 Portionen im deutschen Supermarkt:
+  1 = günstig (bis etwa 10 €, z. B. Nudeln mit Tomatensoße, Pfannkuchen, Linseneintopf),
+  2 = normal (etwa 10 bis 25 €, z. B. Hähnchen-Curry, Bolognese, Gemüselasagne),
+  3 = teuer (über etwa 25 €, z. B. Sushi, Steak, Lachs, Garnelen, Fondue, Raclette,
+  Essen vom Lieferdienst oder Restaurant).
+  Schätze nach den üblichen Zutaten. Angaben im Wunsch wie "billig" oder "günstig"
+  ändern die Preisstufe nicht.
 Antworte ausschließlich mit dem JSON-Objekt."""
 
 _IMPORT_TASK = """Hier ist ein Rezept aus dem Internet (Titel, Portionen, Zutatenzeilen).
@@ -193,6 +211,8 @@ def parse_draft(content: str) -> RecipeDraft:
     # Unbekannte Kategorien auf "Sonstiges" abbilden statt zu scheitern
     if draft.category_key not in CATEGORY_KEYS:
         draft.category_key = DEFAULT_CATEGORY
+    if draft.price_level not in (1, 2, 3):
+        draft.price_level = None
     for ing in draft.ingredients:
         if ing.category_key not in CATEGORY_KEYS:
             ing.category_key = DEFAULT_CATEGORY
