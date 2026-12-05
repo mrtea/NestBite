@@ -1,12 +1,13 @@
 """Rezept-Pool und Essenswünsche."""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from sqlmodel import col, or_, select
 
-from ..deps import DB, AI, CurrentUser, Parent
+from ..deps import DB, AI, CurrentUser, Importer, Parent
 from ..models import Category, Recipe, RecipeIngredient, RecipeStatus, Role, utcnow
-from ..schemas import AIDraftIn, RecipeIn, RecipeOut, RecipeSummary
+from ..schemas import AIDraftIn, ImportUrlIn, RecipeIn, RecipeOut, RecipeSummary
 from ..services.ai_provider import RecipeDraft
+from ..services.recipe_fill import autofill_recipe
 from .presenters import ingredient_counts, recipe_out, recipe_summary
 
 router = APIRouter(prefix="/recipes", tags=["recipes"])
@@ -76,8 +77,18 @@ def get_recipe(recipe_id: int, session: DB, _: CurrentUser):
 
 
 @router.post("", response_model=RecipeOut, status_code=201)
-def create_recipe(body: RecipeIn, session: DB, user: CurrentUser):
-    """Eltern legen direkt im Pool an, Kinder reichen einen Wunsch ein."""
+def create_recipe(
+    body: RecipeIn,
+    session: DB,
+    user: CurrentUser,
+    ai: AI,
+    request: Request,
+    background: BackgroundTasks,
+):
+    """Eltern legen direkt im Pool an, Kinder reichen einen Wunsch ein.
+
+    Ohne Zutaten ergänzt die KI (falls konfiguriert) das Rezept nach der
+    Antwort im Hintergrund, damit niemand auf sie warten muss."""
     _check_categories(session, body)
     recipe = Recipe(
         title=body.title,
@@ -86,6 +97,10 @@ def create_recipe(body: RecipeIn, session: DB, user: CurrentUser):
     )
     _apply(session, recipe, body)
     session.commit()
+    if not body.ingredients and ai.available:
+        background.add_task(
+            autofill_recipe, request.app.state.engine, ai, recipe.id, recipe.title
+        )
     return recipe_out(session, recipe)
 
 
@@ -128,3 +143,10 @@ async def ai_draft(body: AIDraftIn, ai: AI, _: CurrentUser):
     """KI-Entwurf (Zeit, Zutaten für 4 Personen). Wird nicht gespeichert:
     Die UI zeigt ihn zum Prüfen an und speichert dann über POST /recipes."""
     return await ai.draft_recipe(body.wish)
+
+
+@router.post("/import-url", response_model=RecipeDraft)
+async def import_url(body: ImportUrlIn, ai: AI, importer: Importer, _: Parent):
+    """Rezept von einer Webseite übernehmen (schema.org/Recipe), Mengen für
+    4 Personen. Wird wie der KI-Entwurf nicht gespeichert."""
+    return await importer.import_recipe(body.url, ai)

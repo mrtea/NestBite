@@ -61,6 +61,7 @@ export default function RecipesPage() {
                   <div className="text-sm text-stone-500">
                     {categoryLabel(r.category_key)} · {r.ingredient_count} Zutaten
                     {r.source === 'ai' && ' · ✨ KI'}
+                    {r.source === 'import' && ' · 🔗 Link'}
                   </div>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">

@@ -11,6 +11,7 @@ from .models import Role, User
 from .services import auth
 from .services.ai_provider import AIProvider
 from .services.bring_service import ShoppingExporter
+from .services.recipe_import import RecipeImporter
 
 DB = Annotated[Session, Depends(get_session)]
 
@@ -49,5 +50,10 @@ def get_exporter(request: Request) -> ShoppingExporter:
     return request.app.state.exporter
 
 
+def get_importer(request: Request) -> RecipeImporter:
+    return request.app.state.importer
+
+
 AI = Annotated[AIProvider, Depends(get_ai)]
+Importer = Annotated[RecipeImporter, Depends(get_importer)]
 Exporter = Annotated[ShoppingExporter, Depends(get_exporter)]

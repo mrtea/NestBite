@@ -15,7 +15,8 @@ KI-gestützte Zutatenlisten und Übertragung der Einkaufsliste nach **Bring!**.
 | Bereich | Eltern | Kinder |
 |---|---|---|
 | Wochenplan ansehen, Gerichte vorschlagen, abstimmen (👍 = 1 Punkt, ⭐ = 2 Punkte, ein Favorit pro Tag) | ✅ | ✅ |
-| Neuen Essenswunsch eintragen (optional mit KI-Zutaten) | ✅ (direkt im Pool) | ✅ (als „Wunsch“) |
+| Neuen Essenswunsch eintragen | ✅ (direkt im Pool) | ✅ (als „Wunsch“, nur der Name nötig) |
+| Rezept aus Link übernehmen (Chefkoch, Blogs …), auf 4 Personen umgerechnet | ✅ | – |
 | Veto einlegen, bei Patt entscheiden, Tag/Woche fixieren | ✅ | – |
 | Rezepte verwalten, Wünsche in den Pool übernehmen, archivieren | ✅ | nur eigene Wünsche bearbeiten |
 | Einkaufsliste: Vorrat abhaken, ergänzen, **An Bring! senden** | ✅ | nur ansehen |
@@ -33,6 +34,22 @@ KI-gestützte Zutatenlisten und Übertragung der Einkaufsliste nach **Bring!**.
    = `1 kg`) und gruppiert sie nach Supermarkt-Bereich.
 5. Eltern haken ab, was schon im Vorrat ist, und senden den Rest mit
    Mengenangabe als Spezifikation an die Bring!-Liste.
+
+**Wünsche ohne Zutaten**
+
+Kinder geben für einen Wunsch nur den Namen ein. Ist eine KI konfiguriert,
+ergänzt das Backend direkt nach dem Speichern im Hintergrund Zutaten, Zeit und
+Kategorie. Ohne KI bleibt der Wunsch leer und ist in der Rezeptliste als
+„ohne Zutaten“ markiert. Die Eltern ergänzen ihn dann per KI, per Link oder von
+Hand, bevor sie ihn in den Pool übernehmen.
+
+**Rezept aus Link**
+
+Die App liest die strukturierten Rezeptdaten (schema.org/Recipe), die fast
+alle Rezeptseiten für Suchmaschinen einbetten. Die Zutatenzeilen zerlegt die
+KI, ohne KI ein einfacher Parser. Der Link bleibt als „Quelle“ in der
+Beschreibung stehen. Abgerufen werden nur öffentliche Adressen, keine Ziele im
+Heimnetz.
 
 ## Konfiguration
 

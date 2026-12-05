@@ -42,12 +42,17 @@ class AIProvider(Protocol):
 
     async def draft_recipe(self, wish: str) -> RecipeDraft: ...
 
+    async def structure_recipe(self, recipe_text: str) -> RecipeDraft: ...
+
 
 class NullAIProvider:
     available = False
 
     async def draft_recipe(self, wish: str) -> RecipeDraft:
         raise Unavailable("Keine KI konfiguriert. Bitte Zutaten von Hand eintragen.")
+
+    async def structure_recipe(self, recipe_text: str) -> RecipeDraft:
+        raise Unavailable("Keine KI konfiguriert.")
 
 
 _JSON_SCHEMA = {
@@ -93,6 +98,14 @@ Regeln:
 - name: Zutat im Singular bzw. wie im Supermarkt üblich, ohne Mengenangaben.
 Antworte ausschließlich mit dem JSON-Objekt."""
 
+_IMPORT_TASK = """Hier ist ein Rezept aus dem Internet (Titel, Portionen, Zutatenzeilen).
+Übernimm die Zutaten vollständig, rechne die Mengen auf 4 Personen um und
+zerlege jede Zeile in name, quantity, unit und category_key. Erfinde keine
+Zutaten dazu. Ist die Portionenzahl unbekannt, nimm an, das Rezept ist für
+4 Personen.
+
+"""
+
 
 class OpenAICompatibleProvider:
     available = True
@@ -104,7 +117,7 @@ class OpenAICompatibleProvider:
         self._timeout = settings.ai_timeout_seconds
         self._transport = transport
 
-    async def _complete(self, client: httpx.AsyncClient, wish: str, response_format: dict):
+    async def _complete(self, client: httpx.AsyncClient, user_msg: str, response_format: dict):
         return await client.post(
             f"{self._base}/chat/completions",
             headers={"Authorization": f"Bearer {self._key}"},
@@ -113,7 +126,7 @@ class OpenAICompatibleProvider:
                 "temperature": 0.3,
                 "messages": [
                     {"role": "system", "content": _SYSTEM_PROMPT},
-                    {"role": "user", "content": f"Gerichtswunsch: {wish}"},
+                    {"role": "user", "content": user_msg},
                 ],
                 "response_format": response_format,
             },
@@ -123,17 +136,23 @@ class OpenAICompatibleProvider:
         wish = wish.strip()
         if not wish:
             raise DomainError("Bitte ein Gericht eingeben.")
+        return await self._request(f"Gerichtswunsch: {wish}")
+
+    async def structure_recipe(self, recipe_text: str) -> RecipeDraft:
+        return await self._request(_IMPORT_TASK + recipe_text)
+
+    async def _request(self, user_msg: str) -> RecipeDraft:
         structured = {
             "type": "json_schema",
             "json_schema": {"name": "recipe", "strict": True, "schema": _JSON_SCHEMA},
         }
         try:
             async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as c:
-                resp = await self._complete(c, wish, structured)
+                resp = await self._complete(c, user_msg, structured)
                 if resp.status_code == 400:
                     # Manche Server (ältere Ollama/LM-Studio-Versionen) kennen kein
                     # json_schema -> mit einfachem JSON-Modus erneut versuchen.
-                    resp = await self._complete(c, wish, {"type": "json_object"})
+                    resp = await self._complete(c, user_msg, {"type": "json_object"})
                 resp.raise_for_status()
                 content = resp.json()["choices"][0]["message"]["content"]
         except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
