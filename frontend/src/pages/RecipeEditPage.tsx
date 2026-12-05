@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { api, type Recipe, type RecipeInput, type RecipeSource } from '../api'
+import { api, type Recipe, type RecipeDraft, type RecipeInput, type RecipeSource } from '../api'
 import { Badge, Button, Card, PageHeader, Spinner, useAction, useToast } from '../components/ui'
 import { minutes } from '../format'
 import { useApp } from '../state'
@@ -56,6 +56,52 @@ function toInput(f: Form): RecipeInput {
   }
 }
 
+function fromDraft(d: RecipeDraft, source: RecipeSource): Form {
+  return {
+    title: d.title,
+    description: d.description,
+    prep_minutes: d.prep_minutes?.toString() ?? '',
+    category_key: d.category_key,
+    source,
+    rows: d.ingredients.map((i) => ({
+      name: i.name,
+      quantity: i.quantity == null ? '' : String(i.quantity).replace('.', ','),
+      unit: i.unit,
+      category_key: i.category_key,
+    })),
+  }
+}
+
+/** Text mit klickbaren Links (z. B. "Quelle: https://…" beim Import). */
+function Linkified({ text }: { text: string }) {
+  return (
+    <p className="mt-3 whitespace-pre-line">
+      {text.split(/(https?:\/\/\S+)/g).map((part, i) =>
+        /^https?:\/\//.test(part) ? (
+          <a key={i} href={part} target="_blank" rel="noreferrer noopener" className="break-all text-sky-700 underline">
+            {part}
+          </a>
+        ) : (
+          part
+        ),
+      )}
+    </p>
+  )
+}
+
+function IngredientList({ rows }: { rows: { name: string; quantity: string; unit: string }[] }) {
+  return (
+    <ul className="space-y-1">
+      {rows.map((i, n) => (
+        <li key={n} className="flex justify-between border-b border-stone-100 py-1">
+          <span>{i.name}</span>
+          <span className="text-stone-500">{i.quantity ? `${i.quantity} ${i.unit}` : 'nach Bedarf'}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export default function RecipeEditPage() {
   const { recipeId } = useParams()
   const [params] = useSearchParams()
@@ -68,6 +114,7 @@ export default function RecipeEditPage() {
   const [form, setForm] = useState<Form>(EMPTY)
   const [loading, setLoading] = useState(!!recipeId)
   const [wish, setWish] = useState('')
+  const [link, setLink] = useState('')
   const [run, busy] = useAction()
 
   useEffect(() => {
@@ -95,20 +142,19 @@ export default function RecipeEditPage() {
     if (!text) return toast('Bitte zuerst ein Gericht eintippen.', 'error')
     const d = await run(() => api.aiDraft(text))
     if (!d) return
-    setForm({
-      title: d.title,
-      description: d.description,
-      prep_minutes: d.prep_minutes?.toString() ?? '',
-      category_key: d.category_key,
-      source: 'ai',
-      rows: d.ingredients.map((i) => ({
-        name: i.name,
-        quantity: i.quantity == null ? '' : String(i.quantity).replace('.', ','),
-        unit: i.unit,
-        category_key: i.category_key,
-      })),
-    })
+    setForm(fromDraft(d, 'ai'))
     toast('Vorschlag erstellt – bitte kurz prüfen.')
+  }
+
+  const importLink = async () => {
+    const url = link.trim()
+    if (!url) return toast('Bitte zuerst einen Link einfügen.', 'error')
+    const d = await run(() => api.importUrl(url))
+    if (!d) return
+    // Ein bestehender Name (z. B. vom Wunsch eines Kindes) bleibt erhalten.
+    setForm({ ...fromDraft(d, 'import'), title: form.title.trim() || d.title })
+    setLink('')
+    toast(`${d.ingredients.length} Zutaten übernommen – bitte kurz prüfen.`)
   }
 
   const save = async () => {
@@ -121,7 +167,13 @@ export default function RecipeEditPage() {
       navigate(`/tag/${forDay}${weekParam ? `?woche=${weekParam}` : ''}`, { replace: true })
       return
     }
-    toast(saved.status === 'wish' ? 'Wunsch gespeichert.' : 'Rezept gespeichert.')
+    toast(
+      saved.status !== 'wish'
+        ? 'Rezept gespeichert.'
+        : input.ingredients.length === 0 && meta?.ai_enabled
+          ? 'Wunsch gespeichert. Die Zutaten werden automatisch ergänzt.'
+          : 'Wunsch gespeichert.',
+    )
     if (isNew) navigate(`/rezepte/${saved.id}`, { replace: true })
     else {
       setRecipe(saved)
@@ -149,6 +201,7 @@ export default function RecipeEditPage() {
           {recipe.status === 'wish' && <Badge tone="amber">Wunsch – noch nicht im Pool</Badge>}
           {recipe.status === 'archived' && <Badge>Archiviert</Badge>}
           {recipe.source === 'ai' && <Badge tone="blue">✨ mit KI erstellt</Badge>}
+          {recipe.source === 'import' && <Badge tone="blue">🔗 aus Link übernommen</Badge>}
         </div>
       )}
 
@@ -159,21 +212,72 @@ export default function RecipeEditPage() {
             {categoryLabel(recipe.category_key)}
             {recipe.prep_minutes != null && ` · ⏱ ${minutes(recipe.prep_minutes)}`}
           </p>
-          {recipe.description && <p className="mt-3">{recipe.description}</p>}
+          {recipe.description && <Linkified text={recipe.description} />}
           <h3 className="mt-4 mb-2 font-semibold">Zutaten für 4 Personen</h3>
-          <ul className="space-y-1">
-            {recipe.ingredients.map((i) => (
-              <li key={i.id} className="flex justify-between border-b border-stone-100 py-1">
-                <span>{i.name}</span>
-                <span className="text-stone-500">
-                  {i.quantity != null ? `${String(i.quantity).replace('.', ',')} ${i.unit}` : 'nach Bedarf'}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <IngredientList rows={toForm(recipe).rows} />
         </Card>
+      ) : !isParent ? (
+        <div className="space-y-4">
+          <Card className="space-y-3">
+            <label className="font-semibold" htmlFor="wish-title">
+              Was möchtest du essen?
+            </label>
+            <input
+              id="wish-title"
+              className="field text-lg font-semibold"
+              placeholder="z. B. Pfannkuchen mit Apfelmus"
+              value={form.title}
+              onChange={(e) => set({ title: e.target.value })}
+            />
+            <textarea
+              className="field"
+              rows={2}
+              placeholder="Noch etwas dazu? (optional)"
+              value={form.description}
+              onChange={(e) => set({ description: e.target.value })}
+            />
+            <p className="text-sm text-stone-600">
+              {meta.ai_enabled
+                ? 'Den Namen reicht! Die Zutaten werden automatisch ergänzt, Mama oder Papa schauen dann noch drüber.'
+                : 'Den Namen reicht! Mama oder Papa ergänzen später die Zutaten.'}
+            </p>
+          </Card>
+
+          {form.rows.length > 0 && (
+            <Card>
+              <h3 className="mb-2 font-semibold">Zutaten für 4 Personen</h3>
+              <IngredientList rows={form.rows} />
+            </Card>
+          )}
+
+          <Button className="w-full" disabled={busy} onClick={save}>
+            {isNew && forDay ? 'Wunsch speichern & vorschlagen' : 'Wunsch speichern'}
+          </Button>
+        </div>
       ) : (
         <div className="space-y-4">
+          <Card className="space-y-2">
+            <label className="font-semibold" htmlFor="recipe-link">
+              🔗 Rezept aus Link übernehmen
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="recipe-link"
+                className="field"
+                type="url"
+                inputMode="url"
+                placeholder="https://www.chefkoch.de/rezepte/…"
+                value={link}
+                onChange={(e) => setLink(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && importLink()}
+              />
+              <Button disabled={busy} onClick={importLink}>
+                {busy ? '…' : 'Holen'}
+              </Button>
+            </div>
+            <p className="text-sm text-stone-600">Zutaten werden auf 4 Personen umgerechnet. Danach kannst du alles anpassen.</p>
+          </Card>
+
           {meta.ai_enabled && (
             <Card className="space-y-2 bg-sky-50 ring-sky-200">
               <label className="font-semibold">✨ Zutaten automatisch vorschlagen</label>
@@ -212,7 +316,7 @@ export default function RecipeEditPage() {
                 ))}
               </select>
             </div>
-            <textarea className="field" rows={2} placeholder="Kurzbeschreibung (optional)" value={form.description} onChange={(e) => set({ description: e.target.value })} />
+            <textarea className="field" rows={3} placeholder="Kurzbeschreibung (optional)" value={form.description} onChange={(e) => set({ description: e.target.value })} />
           </Card>
 
           <Card className="space-y-3">

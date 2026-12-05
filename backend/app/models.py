@@ -40,6 +40,7 @@ class RecipeStatus(StrEnum):
 class RecipeSource(StrEnum):
     MANUAL = "manual"
     AI = "ai"
+    IMPORT = "import"  # aus einem Rezept-Link übernommen
 
 
 class WeekStatus(StrEnum):

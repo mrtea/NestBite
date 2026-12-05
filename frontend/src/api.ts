@@ -3,7 +3,7 @@
 export type Role = 'parent' | 'child'
 export type VoteKind = 'up' | 'favorite'
 export type RecipeStatus = 'wish' | 'active' | 'archived'
-export type RecipeSource = 'manual' | 'ai'
+export type RecipeSource = 'manual' | 'ai' | 'import'
 export type DayStatus = 'open' | 'voting' | 'fixed'
 export type WeekStatus = 'planning' | 'fixed' | 'synced'
 export type Decision = 'votes' | 'tiebreak' | 'parent'
@@ -194,6 +194,7 @@ export const api = {
   activateRecipe: (id: number) => post<Recipe>(`/recipes/${id}/activate`),
   archiveRecipe: (id: number) => post<Recipe>(`/recipes/${id}/archive`),
   aiDraft: (wish: string) => post<RecipeDraft>('/recipes/ai-draft', { wish }),
+  importUrl: (url: string) => post<RecipeDraft>('/recipes/import-url', { url }),
 
   week: (start?: string) => get<Week>(`/weeks${start ? `?start=${start}` : ''}`),
   autoDecide: (weekId: number) =>

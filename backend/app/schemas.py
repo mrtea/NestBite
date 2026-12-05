@@ -98,6 +98,10 @@ class AIDraftIn(BaseModel):
     wish: str = Field(min_length=2, max_length=200)
 
 
+class ImportUrlIn(BaseModel):
+    url: str = Field(min_length=8, max_length=2000)
+
+
 # --------------------------------------------------------------------------- weeks
 class VoterOut(BaseModel):
     user_id: int

@@ -17,6 +17,7 @@ from .db import init_db, make_engine
 from .services.ai_provider import build_ai_provider
 from .services.bring_service import build_exporter
 from .services.errors import DomainError
+from .services.recipe_import import RecipeImporter
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -45,6 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = make_engine(settings.database_url)
     app.state.ai = build_ai_provider(settings)
     app.state.exporter = build_exporter(settings)
+    app.state.importer = RecipeImporter()
 
     @app.exception_handler(DomainError)
     async def domain_error_handler(_: Request, exc: DomainError):

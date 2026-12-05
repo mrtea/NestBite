@@ -6,6 +6,8 @@
 - Wochenplan Folgewoche, Vorschläge, Abstimmung (👍/⭐), Patt-Erkennung,
   Eltern-Veto und -Entscheidung, Tagesnotizen (z. B. Homeoffice)
 - Rezept-Pool mit Wünschen, KI-Entwurf über OpenAI-kompatible API
+- Wünsche nur mit Namen; Zutaten ergänzt die KI im Hintergrund
+- Rezept-Import aus Link (schema.org/Recipe, Umrechnung auf 4 Personen)
 - Einkaufsliste: Aggregation mit Einheiten-Normalisierung, Gruppierung nach
   Supermarkt-Bereich, Vorrat abhaken, Export nach Bring!
 - PWA für iOS (Home-Bildschirm, Vollbild, Offline-App-Hülle)
@@ -93,4 +95,4 @@ und `OFFERS_STORES` (Filter auf bevorzugte Märkte). Ohne Konfiguration bleibt
   offen sind.
 - „Heute Abend“-Widget bzw. Kurzbefehl für iOS.
 - Portionen pro Tag anpassen (Gäste), skaliert die Zutatenmengen.
-- Rezept-Import aus URL (Bring! `parse_recipe` oder KI).
+- Zubereitungsschritte beim Link-Import mit übernehmen (eigenes Feld).

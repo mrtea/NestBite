@@ -49,6 +49,11 @@ _UNIT_ALIASES: dict[str, tuple[str, float]] = {
 KNOWN_UNITS = sorted({base for base, _ in _UNIT_ALIASES.values()})
 
 
+def is_unit_word(word: str) -> bool:
+    """True, wenn das Wort eine bekannte Einheit ist (z. B. 'kg', 'EL', 'Zehen')."""
+    return word.strip().lower() not in ("", "x") and word.strip().lower() in _UNIT_ALIASES
+
+
 def normalize_unit(unit: str | None, quantity: float | None) -> tuple[str, float | None]:
     """Liefert (Basiseinheit, umgerechnete Menge). Unbekannte Einheiten bleiben
     unverändert (Faktor 1), damit nichts verloren geht."""
