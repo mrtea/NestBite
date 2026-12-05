@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { api, type Proposal, type RecipeSummary, type VoteKind, type Week } from '../api'
 import { Avatar, Badge, Button, Card, Empty, PageHeader, Sheet, Spinner, useAction } from '../components/ui'
 import { minutes, shortDate, weekday } from '../format'
@@ -13,8 +13,10 @@ export default function DayPage() {
   const { isParent, user, userById, meta } = useApp()
   const { week, setWeek, error } = useWeek()
   const [run, busy] = useAction()
-  const [picker, setPicker] = useState(false)
-  const [note, setNote] = useState<string | null>(null)
+  const [params, setParams] = useSearchParams()
+  // ?vorschlagen=1 kommt aus der Wochenübersicht ("tippen zum Wünschen")
+  const [picker, setPicker] = useState(() => params.get('vorschlagen') === '1')
+  const [note, setNote] = useState<string | null>(null) // null = Notiz wird nicht bearbeitet
 
   const day = week?.days.find((d) => d.id === Number(dayId))
   const query = week && week.week_start !== meta?.next_week_start ? `?woche=${week.week_start}` : ''
@@ -30,9 +32,26 @@ export default function DayPage() {
   }
 
   const editable = week.status === 'planning' && day.status !== 'fixed'
+  const canEditNote = isParent && week.status === 'planning'
   const apply = async (fn: () => Promise<Week>, msg?: string) => {
     const w = await run(fn, msg)
     if (w) setWeek(w)
+  }
+
+  const closePicker = () => {
+    setPicker(false)
+    if (params.has('vorschlagen')) {
+      params.delete('vorschlagen')
+      setParams(params, { replace: true })
+    }
+  }
+  const saveNote = async () => {
+    if (note === null) return
+    const w = await run(() => api.setNote(day.id, note), note.trim() ? 'Notiz gespeichert.' : 'Notiz entfernt.')
+    if (w) {
+      setWeek(w)
+      setNote(null)
+    }
   }
 
   const vote = (p: Proposal, kind: VoteKind) => apply(() => api.vote(p.id, p.my_vote === kind ? null : kind))
@@ -62,21 +81,12 @@ export default function DayPage() {
         <span className="text-sm text-stone-500">Hauptmahlzeit ab 16 Uhr · 4 Personen</span>
       </div>
 
-      {isParent && week.status === 'planning' ? (
-        <div className="mb-4 flex gap-2">
-          <input
-            className="field"
-            placeholder="Notiz, z. B. Homeoffice oder Training"
-            value={note ?? day.note}
-            maxLength={120}
-            onChange={(e) => setNote(e.target.value)}
-          />
-          {note !== null && note !== day.note && (
-            <Button onClick={() => apply(() => api.setNote(day.id, note)).then(() => setNote(null))}>OK</Button>
-          )}
-        </div>
-      ) : (
-        day.note && <p className="mb-4 text-amber-700">📌 {day.note}</p>
+      {day.note && <p className="mb-4 text-amber-700">📌 {day.note}</p>}
+
+      {editable && (
+        <Button className="mb-4 w-full" onClick={() => setPicker(true)}>
+          + Gericht vorschlagen
+        </Button>
       )}
 
       {day.chosen && (
@@ -120,26 +130,56 @@ export default function DayPage() {
             onRemove={() => confirm('Vorschlag zurückziehen?') && apply(() => api.removeProposal(p.id))}
           />
         ))}
-        {day.proposals.length === 0 && <Empty>Noch keine Vorschläge. Was wollt ihr essen?</Empty>}
+        {day.proposals.length === 0 && (
+          <Empty>{editable ? 'Noch keine Vorschläge. Schlag oben ein Gericht vor!' : 'Keine Vorschläge.'}</Empty>
+        )}
       </div>
 
-      {editable && (
-        <div className="mt-6 grid gap-3">
-          <Button onClick={() => setPicker(true)}>+ Gericht vorschlagen</Button>
-          {isParent && day.proposals.length > 0 && !day.tie && (
-            <Button variant="secondary" disabled={busy} onClick={() => apply(() => api.decide(day.id), 'Tag fixiert.')}>
-              Per Mehrheit fixieren
-            </Button>
-          )}
-        </div>
+      {editable && isParent && day.proposals.length > 0 && !day.tie && (
+        <Button variant="secondary" className="mt-6 w-full" disabled={busy} onClick={() => apply(() => api.decide(day.id), 'Tag fixiert.')}>
+          Per Mehrheit fixieren
+        </Button>
       )}
+
+      {canEditNote &&
+        (note === null ? (
+          <button className="mt-6 text-sm text-stone-500 underline" onClick={() => setNote(day.note)}>
+            {day.note ? '📌 Tagesnotiz bearbeiten' : '📌 Tagesnotiz hinzufügen'}
+          </button>
+        ) : (
+          <Card className="mt-6 space-y-2">
+            <label className="font-semibold" htmlFor="day-note">
+              📌 Tagesnotiz
+            </label>
+            <p className="text-sm text-stone-600">
+              Was an diesem Tag los ist, z. B. Homeoffice oder Training bis 18 Uhr. Steht in der Wochenübersicht.
+            </p>
+            <input
+              id="day-note"
+              className="field"
+              autoFocus
+              maxLength={120}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && saveNote()}
+            />
+            <div className="flex gap-2">
+              <Button disabled={busy} onClick={saveNote}>
+                Speichern
+              </Button>
+              <Button variant="ghost" onClick={() => setNote(null)}>
+                Abbrechen
+              </Button>
+            </div>
+          </Card>
+        ))}
 
       <RecipePicker
         open={picker}
-        onClose={() => setPicker(false)}
+        onClose={closePicker}
         exclude={day.proposals.map((p) => p.recipe.id)}
         onPick={async (r) => {
-          setPicker(false)
+          closePicker()
           await apply(() => api.nominate(day.id, r.id), `„${r.title}“ vorgeschlagen.`)
         }}
         onNewWish={() => navigate(`/rezepte/neu?fuer=${day.id}${query.replace('?', '&')}`)}
