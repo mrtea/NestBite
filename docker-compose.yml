@@ -10,7 +10,7 @@ name: essensplaner
 
 services:
   app:
-    image: ghcr.io/mrtea/essensplaner:0.2.0@sha256:e944d265002c5b8c17e3efc0d2f16362d15a7a51553112bf94196cc8958ef6f6
+    image: ghcr.io/mrtea/essensplaner:0.2.1@sha256:7b0c3b3d4cb19036661d44c5b62acb294a8bedd36dc08c70949ade0c3c8dee12
     container_name: essensplaner
     restart: unless-stopped
     environment:
