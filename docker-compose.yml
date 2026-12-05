@@ -9,7 +9,7 @@ name: essensplaner
 
 services:
   app:
-    image: gitea.example.com/docker/essensplaner:0.1.0  # TODO: @sha256:<Digest nach erstem Push>
+    image: gitea.example.com/docker/essensplaner:0.2.0  # TODO: @sha256:<Digest nach erstem Push>
     container_name: essensplaner
     restart: unless-stopped
     environment:
