@@ -2,7 +2,7 @@
 # Image baut GitHub Actions (.github/workflows/image.yml) und pusht es nach
 # ghcr.io/mrtea/essensplaner und, mit Secrets, nach gitea.example.com
 # (README, Abschnitt "Deployment"). Für ein Update Tag + Digest aus der
-# Zusammenfassung des Tag-Laufs unten eintragen (AGENTS.md, Regel 5).
+# Zusammenfassung des Tag-Laufs unten eintragen (AGENTS.md, Abschnitt „Versionierung und Release“).
 # Das GHCR-Paket ist privat: Arcane braucht Zugangsdaten für ghcr.io.
 # Pangolin-Resource zeigt auf essensplaner:8000 im Netz pangolin.
 # Secrets nur als ${VAR}; Werte in der Arcane-Projekt-.env (und Vaultwarden).

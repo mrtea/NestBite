@@ -155,7 +155,7 @@ Alle Basis-Images sind per Digest gepinnt.
 
 ## Deployment im Homelab (`docker.example.com`)
 
-[`docker-compose.yml`](docker-compose.yml) folgt den Regeln aus `AGENTS.md`:
+[`docker-compose.yml`](docker-compose.yml) folgt diesen Regeln (siehe auch [`AGENTS.md`](AGENTS.md)):
 
 - Image per Digest gepinnt
 - absoluter Bind-Mount
