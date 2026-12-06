@@ -35,6 +35,7 @@ def make_engine(url: str) -> Engine:
 # Spalten hier per ALTER TABLE ... ADD COLUMN.
 ADDED_COLUMNS: dict[str, dict[str, str]] = {
     "recipe": {"price_level": "INTEGER NOT NULL DEFAULT 2"},
+    "shopping_item": {"synced_quantity": "FLOAT"},
 }
 
 
@@ -46,6 +47,14 @@ def _add_missing_columns(engine: Engine) -> None:
             for name, ddl in columns.items():
                 if name not in existing:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+                    if (table, name) == ("shopping_item", "synced_quantity"):
+                        # bereits gesendete Einträge gelten als "so gesendet"
+                        conn.execute(
+                            text(
+                                "UPDATE shopping_item SET synced_quantity = quantity "
+                                "WHERE synced_at IS NOT NULL"
+                            )
+                        )
 
 
 def init_db(engine: Engine) -> None:

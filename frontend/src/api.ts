@@ -122,6 +122,7 @@ export interface ShoppingItem {
   in_pantry: boolean
   manual: boolean
   synced_at: string | null
+  pending: boolean
 }
 
 export interface Shopping {
@@ -131,6 +132,9 @@ export interface Shopping {
   groups: { category_key: string; label: string; items: ShoppingItem[] }[]
   open_count: number
   pantry_count: number
+  pending_count: number
+  days_fixed: number
+  days_total: number
   last_sync: string | null
   last_sync_error: string
 }

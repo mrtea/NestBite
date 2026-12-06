@@ -189,6 +189,8 @@ class ShoppingItem(SQLModel, table=True):
     in_pantry: bool = False  # "haben wir schon" -> wird nicht an Bring! gesendet
     manual: bool = False  # von Hand ergänzt, bleibt bei Neuberechnung erhalten
     synced_at: datetime | None = None
+    # Menge, die zuletzt an Bring! gesendet wurde (für "neu/geändert seit Versand")
+    synced_quantity: float | None = None
 
 
 class BringSyncLog(SQLModel, table=True):
