@@ -13,9 +13,10 @@ from ..schemas import (
     ShoppingPatch,
 )
 from ..seed import DEFAULT_CATEGORY
-from ..services.aggregation import rebuild_shopping_list
+from ..services.aggregation import is_pending, rebuild_shopping_list
 from ..services.bring_service import BringEntry
 from ..services.errors import DomainError
+from ..services.planning import week_days
 from ..services.units import format_quantity, normalize_unit
 from .presenters import categories, shopping_item_out
 
@@ -54,6 +55,7 @@ def shopping_out(session, week: WeekPlan) -> ShoppingOut:
                     items=[shopping_item_out(i) for i in in_cat],
                 )
             )
+    days = week_days(session, week)
     last = session.exec(
         select(BringSyncLog)
         .where(BringSyncLog.week_id == week.id)
@@ -66,6 +68,9 @@ def shopping_out(session, week: WeekPlan) -> ShoppingOut:
         groups=groups,
         open_count=sum(1 for i in items if not i.in_pantry),
         pantry_count=sum(1 for i in items if i.in_pantry),
+        pending_count=sum(1 for i in items if is_pending(i)),
+        days_fixed=sum(1 for d in days if d.chosen_proposal_id is not None),
+        days_total=len(days),
         last_sync=last.at if last else None,
         last_sync_error="" if not last or last.ok else last.error,
     )
@@ -78,10 +83,8 @@ def get_shopping(week_id: int, session: DB, _: CurrentUser):
 
 @router.post("/weeks/{week_id}/shopping/rebuild", response_model=ShoppingOut)
 def rebuild(week_id: int, session: DB, _: Parent):
-    """Neu berechnen, z. B. nachdem ein Rezept nachträglich ergänzt wurde."""
+    """Neu abgleichen, z. B. nachdem ein Rezept nachträglich ergänzt wurde."""
     week = _week(session, week_id)
-    if week.status == WeekStatus.PLANNING:
-        raise HTTPException(status_code=409, detail="Die Woche ist noch nicht fixiert.")
     rebuild_shopping_list(session, week)
     session.commit()
     return shopping_out(session, week)
@@ -139,14 +142,17 @@ def delete_item(item_id: int, session: DB, _: Parent):
 async def send_to_bring(
     week_id: int, session: DB, parent: Parent, exporter: Exporter, settings: SettingsDep
 ):
-    """Sendet alle Einträge, die nicht als "im Vorrat" abgehakt sind, mit der
-    Menge als Spezifikation an die konfigurierte Bring!-Liste."""
+    """Sendet die neuen oder seit dem letzten Versand gestiegenen Einträge
+    (ohne "im Vorrat") mit der Menge als Spezifikation an die Bring!-Liste.
+    Auch eine noch unvollständige Woche darf (teilweise) gesendet werden."""
     week = _week(session, week_id)
-    if week.status == WeekStatus.PLANNING:
-        raise HTTPException(status_code=409, detail="Erst die Woche fixieren.")
-    items = session.exec(
-        select(ShoppingItem).where(ShoppingItem.week_id == week.id, ShoppingItem.in_pantry == False)  # noqa: E712
-    ).all()
+    items = [
+        i
+        for i in session.exec(select(ShoppingItem).where(ShoppingItem.week_id == week.id)).all()
+        if is_pending(i)
+    ]
+    if not items:
+        raise HTTPException(status_code=409, detail="Nichts Neues zu senden.")
     entries = [BringEntry(name=i.name, spec=format_quantity(i.quantity, i.unit)) for i in items]
 
     log = BringSyncLog(week_id=week.id, user_id=parent.id, item_count=len(entries))
@@ -162,9 +168,11 @@ async def send_to_bring(
     now = utcnow()
     for i in items:
         i.synced_at = now
+        i.synced_quantity = i.quantity
         session.add(i)
-    week.status = WeekStatus.SYNCED
     week.synced_at = now
+    if week.status == WeekStatus.FIXED:
+        week.status = WeekStatus.SYNCED
     session.add(week)
     session.add(log)
     session.commit()

@@ -25,6 +25,7 @@ from ..schemas import (
     VoterOut,
     WeekOut,
 )
+from ..services.aggregation import is_pending
 from ..services.limits import Limits, majority_block, proposals_left, week_usage
 from ..services.planning import week_days
 from ..services.units import format_quantity
@@ -175,6 +176,7 @@ def shopping_item_out(item: ShoppingItem) -> ShoppingItemOut:
         in_pantry=item.in_pantry,
         manual=item.manual,
         synced_at=item.synced_at,
+        pending=is_pending(item),
     )
 
 

@@ -99,28 +99,65 @@ def collect_week_lines(session: Session, week: WeekPlan) -> list[IngredientLine]
     return lines
 
 
-def rebuild_shopping_list(session: Session, week: WeekPlan) -> list[ShoppingItem]:
-    """Ersetzt die berechneten Einträge der Woche. Von Hand ergänzte Einträge
-    und der Haken "im Vorrat" bleiben (über Name+Einheit) erhalten."""
-    existing = session.exec(select(ShoppingItem).where(ShoppingItem.week_id == week.id)).all()
-    pantry = {(name_key(i.name), i.unit) for i in existing if i.in_pantry and not i.manual}
-    for item in existing:
-        if not item.manual:
-            session.delete(item)
-    session.flush()
+def is_pending(item: ShoppingItem) -> bool:
+    """Neu oder seit dem letzten Bring!-Versand mehr geworden (und nicht im Vorrat)."""
+    if item.in_pantry:
+        return False
+    if item.synced_at is None:
+        return True
+    if item.quantity is None:
+        return False
+    return item.synced_quantity is None or item.quantity > item.synced_quantity
 
-    created: list[ShoppingItem] = []
+
+def rebuild_shopping_list(session: Session, week: WeekPlan) -> list[ShoppingItem]:
+    """Gleicht die berechneten Einträge mit den aktuell gewählten Gerichten ab.
+
+    Es werden nur die Tage mit gewähltem Gericht berücksichtigt, die Liste
+    darf also unvollständig sein und wächst mit der Planung. Bestehende
+    Einträge (gleicher Name + Einheit) werden aktualisiert statt ersetzt, damit
+    Vorrat-Haken und Versandstand erhalten bleiben. Steigt die Menge, wird der
+    Haken "im Vorrat" zurückgesetzt, damit der Bestand neu geprüft wird.
+    Nicht mehr benötigte Einträge entfallen; von Hand ergänzte bleiben."""
+    existing = session.exec(select(ShoppingItem).where(ShoppingItem.week_id == week.id)).all()
+    computed: dict[tuple[str, str], ShoppingItem] = {}
+    for item in existing:
+        if item.manual:
+            continue
+        key = (name_key(item.name), item.unit)
+        if key in computed:  # Dublette (z. B. nach Umbenennen) -> entfernen
+            session.delete(item)
+        else:
+            computed[key] = item
+
+    result: list[ShoppingItem] = []
     for agg in aggregate(collect_week_lines(session, week)):
-        item = ShoppingItem(
-            week_id=week.id,
-            name=agg.name,
-            quantity=agg.quantity,
-            unit=agg.unit,
-            category_key=agg.category_key,
-            sources=json.dumps(agg.sources, ensure_ascii=False),
-            in_pantry=(name_key(agg.name), agg.unit) in pantry,
-        )
+        key = (name_key(agg.name), agg.unit)
+        item = computed.pop(key, None)
+        sources = json.dumps(agg.sources, ensure_ascii=False)
+        if item is None:
+            item = ShoppingItem(
+                week_id=week.id,
+                name=agg.name,
+                quantity=agg.quantity,
+                unit=agg.unit,
+                category_key=agg.category_key,
+                sources=sources,
+            )
+        else:
+            if (
+                item.in_pantry
+                and agg.quantity is not None
+                and (item.quantity is None or agg.quantity > item.quantity)
+            ):
+                item.in_pantry = False
+            item.quantity = agg.quantity
+            item.sources = sources
+            if item.category_key is None:
+                item.category_key = agg.category_key
         session.add(item)
-        created.append(item)
+        result.append(item)
+    for stale in computed.values():
+        session.delete(stale)
     session.flush()
-    return created
+    return result

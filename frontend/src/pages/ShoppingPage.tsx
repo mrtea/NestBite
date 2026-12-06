@@ -26,7 +26,6 @@ export default function ShoppingPage() {
 
   if (!week || !meta) return <Spinner />
 
-  const planning = week.status === 'planning'
   const update = async (fn: () => Promise<Shopping>) => {
     const s = await run(fn)
     if (s) setShop(s)
@@ -34,7 +33,7 @@ export default function ShoppingPage() {
 
   const send = async () => {
     if (!shop) return
-    if (!confirm(`${shop.open_count} Artikel an die Bring!-Liste „${meta.bring_list_name}“ senden?`)) return
+    if (!confirm(`${shop.pending_count} Artikel an die Bring!-Liste „${meta.bring_list_name}“ senden?`)) return
     const r = await run(() => api.sendToBring(week.id), undefined)
     if (r) {
       await Promise.all([load(), reloadWeek()])
@@ -61,23 +60,28 @@ export default function ShoppingPage() {
         </Button>
       </div>
 
-      {planning ? (
-        <Card className="text-center">
-          <p className="mb-3 text-stone-600">Die Einkaufsliste entsteht, sobald die Woche fixiert ist.</p>
-          <Button variant="secondary" onClick={() => navigate(week.week_start === meta.next_week_start ? '/' : `/?woche=${week.week_start}`)}>
-            Zum Wochenplan
-          </Button>
-        </Card>
-      ) : !shop ? (
+      {!shop ? (
         <Spinner />
       ) : (
         <>
+          {shop.days_fixed < shop.days_total && (
+            <Card className="mb-3 border border-amber-200 bg-amber-50 text-sm text-amber-900">
+              Vorläufige Liste: {shop.days_fixed} von {shop.days_total} Tagen geplant. Sie wächst mit jedem fixierten Tag.
+              <div className="mt-2">
+                <Button variant="secondary" onClick={() => navigate(week.week_start === meta.next_week_start ? '/' : `/?woche=${week.week_start}`)}>
+                  Zum Wochenplan
+                </Button>
+              </div>
+            </Card>
+          )}
           {isParent && (
             <p className="mb-3 text-sm text-stone-600">
               Hake ab, was ihr schon im Vorrat habt. Alles andere geht mit Mengenangabe an Bring!.
             </p>
           )}
-          {shop.groups.length === 0 && <Empty>Keine Zutaten. Haben die Gerichte Zutatenlisten?</Empty>}
+          {shop.groups.length === 0 && (
+            <Empty>{shop.days_fixed === 0 ? 'Noch kein Tag geplant. Sobald ein Tag fixiert ist, erscheint hier die Liste.' : 'Keine Zutaten. Haben die Gerichte Zutatenlisten?'}</Empty>
+          )}
           <div className="space-y-4">
             {shop.groups.map((g) => (
               <section key={g.category_key}>
@@ -94,7 +98,11 @@ export default function ShoppingPage() {
                         aria-label={`${i.name} im Vorrat`}
                       />
                       <div className={`min-w-0 flex-1 ${i.in_pantry ? 'text-stone-400 line-through' : ''}`}>
-                        <div className="font-medium">{i.name}</div>
+                        <div className="font-medium">
+                          {i.name}
+                          {i.pending && i.synced_at && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 align-middle text-xs font-semibold text-amber-800">mehr</span>}
+                          {i.pending && !i.synced_at && shop.last_sync && <span className="ml-2 rounded bg-sky-100 px-1.5 py-0.5 align-middle text-xs font-semibold text-sky-800">neu</span>}
+                        </div>
                         <div className="truncate text-xs text-stone-500">{i.manual ? 'von Hand ergänzt' : i.sources.join(', ')}</div>
                       </div>
                       <span className={`shrink-0 font-semibold ${i.in_pantry ? 'text-stone-400' : ''}`}>{i.display_quantity}</span>
@@ -119,8 +127,8 @@ export default function ShoppingPage() {
                 Neu berechnen (nach Rezeptänderungen)
               </Button>
               {meta.bring_enabled ? (
-                <Button disabled={busy || shop.open_count === 0} onClick={send} className="bg-[#e3453b] active:bg-[#c73a31]">
-                  🛒 An Bring! senden ({shop.open_count})
+                <Button disabled={busy || shop.pending_count === 0} onClick={send} className="bg-[#e3453b] active:bg-[#c73a31]">
+                  🛒 {shop.last_sync ? 'Neues an Bring! senden' : 'An Bring! senden'} ({shop.pending_count})
                 </Button>
               ) : (
                 <p className="text-center text-sm text-stone-500">Bring! ist nicht eingerichtet (BRING_EMAIL/BRING_PASSWORD).</p>

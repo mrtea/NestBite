@@ -203,6 +203,7 @@ class ShoppingItemOut(BaseModel):
     in_pantry: bool
     manual: bool
     synced_at: datetime | None
+    pending: bool  # neu oder mehr als beim letzten Bring!-Versand
 
 
 class ShoppingGroup(BaseModel):
@@ -218,6 +219,9 @@ class ShoppingOut(BaseModel):
     groups: list[ShoppingGroup]
     open_count: int
     pantry_count: int
+    pending_count: int
+    days_fixed: int
+    days_total: int
     last_sync: datetime | None
     last_sync_error: str
 

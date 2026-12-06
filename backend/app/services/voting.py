@@ -9,6 +9,7 @@ Regeln:
 - Eindeutiger Spitzenreiter -> Tag kann per Mehrheit fixiert werden.
   Gleichstand an der Spitze (Patt) -> ein Elternteil muss entscheiden.
 - Eltern dürfen jederzeit einen anderen (nicht gesperrten) Vorschlag wählen.
+- Die Einkaufsliste wächst mit jedem fixierten Tag (siehe aggregation.py).
 - Die Woche lässt sich erst fixieren, wenn alle 7 Tage fixiert sind.
 - Grenzen gegen „jeden Tag Sushi“ (Budget, Abwechslung, Kontingent) stehen
   in limits.py; sie gelten für Kinder und für Mehrheitsentscheidungen.
@@ -287,6 +288,7 @@ def decide_day(
     day.decided_at = utcnow()
     session.add(day)
     session.flush()
+    rebuild_shopping_list(session, _week_of(session, day))
     return day
 
 
@@ -295,6 +297,7 @@ def reopen_day(session: Session, day: DayPlan) -> None:
     _clear_decision(day)
     session.add(day)
     session.flush()
+    rebuild_shopping_list(session, _week_of(session, day))
 
 
 def auto_decide_week(

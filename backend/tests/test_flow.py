@@ -138,3 +138,62 @@ def test_spa_fallback_and_api_404(app, tmp_path):
         assert c.get("/api/unbekannt").status_code == 404
         assert c.get("/../etc/passwd").text == "<html>app</html>"
         assert c.get("/api/health").json() == {"status": "ok"}
+
+
+def test_shopping_list_grows_with_planning(family):
+    mama = family["Mama"]
+    pool = recipes(mama)
+    week = mama.get("/api/weeks").json()
+    mon, tue = week["days"][0]["id"], week["days"][1]["id"]
+
+    def items():
+        shop = mama.get(f"/api/weeks/{week['id']}/shopping").json()
+        return shop, {i["name"]: i for g in shop["groups"] for i in g["items"]}
+
+    def plan(day_id, title):
+        w = mama.post(f"/api/days/{day_id}/proposals", json={"recipe_id": pool[title]}).json()
+        day = next(d for d in w["days"] if d["id"] == day_id)
+        mama.post(f"/api/days/{day_id}/decide", json={"proposal_id": day["proposals"][0]["id"]})
+
+    shop, _ = items()
+    assert shop["groups"] == [] and shop["days_fixed"] == 0 and shop["days_total"] == 7
+
+    # Schon der erste fixierte Tag erzeugt die Liste
+    plan(mon, "Spaghetti Bolognese")
+    shop, it = items()
+    assert shop["days_fixed"] == 1 and it["Spaghetti"]["quantity"] == 500
+    assert shop["pending_count"] == len(it)
+
+    # Manuell ergänzen und Vorrat abhaken
+    mama.post(f"/api/weeks/{week['id']}/shopping", json={"name": "Zahnpasta", "quantity": 1, "unit": "Stk"})
+    mama.patch(f"/api/shopping/{it['Spaghetti']['id']}", json={"in_pantry": True})
+
+    # Teilliste darf schon an Bring! gehen; Vorrat und Rest-Status bleiben
+    assert mama.post(f"/api/weeks/{week['id']}/shopping/bring").status_code == 200
+    assert mama.get("/api/weeks").json()["status"] == "planning"
+    shop, it = items()
+    assert shop["pending_count"] == 0
+    assert mama.post(f"/api/weeks/{week['id']}/shopping/bring").status_code == 409
+
+    # Zweiter Tag mit demselben Gericht: Menge steigt, Haken wird zurückgesetzt
+    plan(tue, "Spaghetti Bolognese")
+    shop, it2 = items()
+    assert it2["Spaghetti"]["id"] == it["Spaghetti"]["id"]
+    assert it2["Spaghetti"]["quantity"] == 1000 and it2["Spaghetti"]["in_pantry"] is False
+    assert it2["Spaghetti"]["pending"] is True
+    assert "Zahnpasta" in it2 and shop["days_fixed"] == 2
+
+    # Erneuter Versand schickt nur das Geänderte
+    mama.app.state.exporter.sent.clear()
+    mama.post(f"/api/weeks/{week['id']}/shopping/bring")
+    assert {e.name for e in mama.app.state.exporter.sent} == {
+        n for n, i in it2.items() if i["pending"]
+    }
+
+    # Tag wieder öffnen: Menge sinkt, kein neuer Versandbedarf
+    mama.post(f"/api/days/{tue}/reopen")
+    shop, it3 = items()
+    assert it3["Spaghetti"]["quantity"] == 500 and shop["pending_count"] == 0
+    mama.post(f"/api/days/{mon}/reopen")
+    _, it4 = items()
+    assert set(it4) == {"Zahnpasta"}
