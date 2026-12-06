@@ -172,6 +172,11 @@ einer Registry liegen. Das übernimmt GitHub Actions
 | Push auf `main` | `main`, `sha-<kurz>` | ja |
 | Tag `v1.2.3` | `1.2.3`, `1.2`, `latest` | ja |
 
+Versionen folgen [SemVer](https://semver.org/lang/de/) (`vMAJOR.MINOR.PATCH`).
+Zusätzlich zeigt das bewegliche Git-Tag `latest` immer auf das höchste
+Release-Tag ([`latest-tag.yml`](.github/workflows/latest-tag.yml), GitHub und
+Gitea; Vorabversionen zählen nicht).
+
 Ziele sind `ghcr.io/mrtea/essensplaner` (immer) und
 `gitea.example.com/docker/essensplaner` (nur mit den Repository-Secrets
 `GITEA_REGISTRY_USER` und `GITEA_REGISTRY_TOKEN`, Token-Scope

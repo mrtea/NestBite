@@ -1,0 +1,60 @@
+name: Latest-Tag
+
+# Setzt das bewegliche Git-Tag "latest" auf das höchste Versions-Tag (vX.Y.Z, SemVer).
+# - Läuft bei jedem Push eines Tags v*; Vorabversionen (v1.2.3-rc.1) werden ignoriert.
+# - "latest" wird nur verschoben, wenn das neue Tag die höchste Release-Version ist
+#   (ein Nachzügler wie v0.1.9 nach v0.2.0 ändert nichts).
+# - Ziele: GitHub (GITHUB_TOKEN) und, falls die Secrets gesetzt sind, Gitea
+#   (GITEA_MIRROR_USER/GITEA_MIRROR_TOKEN). Das Tag wird mit Force-Push verschoben.
+# - Das Tag heißt bewusst nicht v*, löst also weder image.yml noch mirror.yml aus.
+#   Das Image-Tag "latest" setzt image.yml unabhängig davon.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: latest-tag
+  cancel-in-progress: false
+
+jobs:
+  latest:
+    name: latest verschieben
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITEA_USER: ${{ secrets.GITEA_MIRROR_USER }}
+      GITEA_TOKEN: ${{ secrets.GITEA_MIRROR_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Höchste Version bestimmen
+        id: version
+        run: |
+          set -euo pipefail
+          top=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+          [ -n "$top" ] || { echo "::notice::Kein Release-Tag vorhanden."; exit 0; }
+          echo "top=$top" >> "$GITHUB_OUTPUT"
+
+      - name: latest setzen und pushen
+        if: steps.version.outputs.top != ''
+        env:
+          TOP: ${{ steps.version.outputs.top }}
+        run: |
+          set -euo pipefail
+          git tag -f latest "${TOP}^{commit}"
+          git push -f origin refs/tags/latest
+          if [ -n "$GITEA_USER" ] && [ -n "$GITEA_TOKEN" ]; then
+            git push -f "https://${GITEA_USER}:${GITEA_TOKEN}@gitea.example.com/Docker/essensplaner.git" refs/tags/latest
+          else
+            echo "::warning::Secrets GITEA_MIRROR_USER/GITEA_MIRROR_TOKEN fehlen: latest nicht nach Gitea gepusht."
+          fi
+          echo "Git-Tag \`latest\` zeigt auf \`${TOP}\` ($(git rev-parse --short "${TOP}^{commit}"))." >> "$GITHUB_STEP_SUMMARY"
