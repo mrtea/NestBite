@@ -1,0 +1,39 @@
+version: 2
+
+# Wöchentliche Update-PRs, je Ökosystem höchstens 3 gleichzeitig offen.
+# Mehrere Updates eines Ökosystems werden zu einem PR gebündelt.
+updates:
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      npm:
+        patterns: ["*"]
+
+  - package-ecosystem: uv
+    directory: /backend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      python:
+        patterns: ["*"]
+
+  # Basis-Images im Dockerfile (per Digest gepinnt, Dependabot aktualisiert Tag und Digest)
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+
+  # Per Commit-SHA gepinnte Actions in .github/workflows
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        patterns: ["*"]
