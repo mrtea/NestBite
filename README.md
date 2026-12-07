@@ -209,7 +209,8 @@ Danach:
 1. Arcane-Projekt `essensplaner` mit GitOps-Sync auf dieses Repo anlegen.
 2. Die Variablen aus `env.example` in die Projekt-`.env` eintragen, Secrets
    zusätzlich in Vaultwarden ablegen.
-3. Die Pangolin-Resource (Blueprint) auf `essensplaner:8000` einrichten.
+3. Die Pangolin-Resource (Blueprint) `essensplaner.example.com` auf `essensplaner:8000` einrichten, ohne SSO.
+4. Bring! bleibt zunächst aus: `BRING_EMAIL` und `BRING_PASSWORD` in der Projekt-`.env` nicht setzen.
 
 **Pangolin-SSO:** Die App hat ein eigenes Login per Profil und PIN, mit Sperre
 nach Fehlversuchen. Mit Pangolin-SSO davor müssen sich die Kinder zusätzlich
@@ -240,7 +241,7 @@ Release: Tag vX.Y.Z → Image X.Y.Z → PR für docker-compose.yml → Arcane-Pr
 | Container | `essensplaner-stage` | `essensplaner` |
 | Daten | `/opt/containers/essensplaner-stage/data` | `/opt/containers/essensplaner/data` |
 | Bring! | fest aus | aus der Projekt-`.env` |
-| Zugang | Pangolin-SSO (Member, Vollzugriff) | noch offen |
+| Zugang | Pangolin-SSO (Member, Vollzugriff) | öffentlich, nur Profil und PIN (Sperre nach Fehlversuchen) |
 
 **Gitea-Spiegel:** Arcane synchronisiert wie bei allen Stacks aus
 `gitea.example.com/Docker/essensplaner`. Weil PRs auf GitHub gemergt werden,
