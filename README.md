@@ -227,14 +227,13 @@ Danach:
 1. Arcane-Projekt `essensplaner` mit GitOps-Sync auf dieses Repo anlegen.
 2. Die Variablen aus `env.example` in die Projekt-`.env` eintragen, Secrets
    zusätzlich in Vaultwarden ablegen.
-3. Die Pangolin-Resource (Blueprint) `essensplaner.example.com` auf `essensplaner:8000` einrichten, ohne SSO.
+3. Die Pangolin-Resource (Blueprint) `essensplaner.example.com` auf `essensplaner:8000` einrichten.
 4. Bring! bleibt zunächst aus: `BRING_EMAIL` und `BRING_PASSWORD` in der Projekt-`.env` nicht setzen.
 
-**Pangolin-SSO:** Die App hat ein eigenes Login per Profil und PIN, mit Sperre
-nach Fehlversuchen. Mit Pangolin-SSO davor müssen sich die Kinder zusätzlich
-anmelden. Ohne SSO ist die App öffentlich erreichbar und nur durch die PINs
-geschützt. Alternativ lässt sich der Zugriff per Pangolin-Regel auf das
-Heimnetz beschränken.
+**Zugriffsschutz:** Die App hat ein eigenes Login per Profil und PIN, mit Sperre
+nach Fehlversuchen. Ein vorgeschaltetes SSO des Reverse-Proxys ist optional;
+es ist eine zusätzliche Anmeldung für alle Familienmitglieder. Alternativ lässt
+sich der Zugriff per Proxy-Regel auf das Heimnetz beschränken.
 
 **Backup:** Die einzige Datei mit Zustand ist
 `/opt/containers/essensplaner/data/essensplaner.db` (SQLite im WAL-Modus). Sie
@@ -259,7 +258,7 @@ Release: Tag vX.Y.Z → Image X.Y.Z → PR für docker-compose.yml → Arcane-Pr
 | Container | `essensplaner-stage` | `essensplaner` |
 | Daten | `/opt/containers/essensplaner-stage/data` | `/opt/containers/essensplaner/data` |
 | Bring! | fest aus | aus der Projekt-`.env` |
-| Zugang | Pangolin-SSO (Member, Vollzugriff) | öffentlich, nur Profil und PIN (Sperre nach Fehlversuchen) |
+| Zugang | zusätzlich per Reverse-Proxy abgesichert | Profil und PIN (Sperre nach Fehlversuchen) |
 
 **Gitea-Spiegel:** Arcane synchronisiert wie bei allen Stacks aus
 `gitea.example.com/Docker/essensplaner`. Weil PRs auf GitHub gemergt werden,
