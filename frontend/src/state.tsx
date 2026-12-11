@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { api, ApiError, type Meta, type User } from './api'
+import { api, ApiError, SessionExpiredError, type Meta, type User } from './api'
 
 interface AppState {
   meta: Meta | null
   user: User | null
   users: User[]
   loading: boolean
+  sessionExpired: boolean
   refresh: () => Promise<void>
   reloadUsers: () => Promise<void>
   setUser: (u: User | null) => void
@@ -21,6 +22,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [users, setUsers] = useState<User[]>([])
   const [loading, setLoading] = useState(true)
+  const [sessionExpired, setSessionExpired] = useState(false)
 
   const refresh = useCallback(async () => {
     const m = await api.meta()
@@ -43,7 +45,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     refresh()
-      .catch(() => undefined)
+      .catch((e) => {
+        if (e instanceof SessionExpiredError) setSessionExpired(true)
+      })
       .finally(() => setLoading(false))
   }, [refresh])
 
@@ -65,6 +69,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         user,
         users,
         loading,
+        sessionExpired,
         refresh,
         reloadUsers,
         setUser,
