@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from sqlmodel import col, select
 
 from ..deps import DB, CurrentUser, Exporter, Parent, SettingsDep
-from ..models import BringSyncLog, ShoppingItem, WeekPlan, WeekStatus, utcnow
+from ..models import BringSyncLog, OrderStatus, ShoppingItem, WeekPlan, WeekStatus, utcnow
 from ..schemas import (
     BringResult,
     ManualItemIn,
@@ -13,6 +13,7 @@ from ..schemas import (
     ShoppingPatch,
 )
 from ..seed import DEFAULT_CATEGORY
+from ..services import ordering
 from ..services.aggregation import is_pending, rebuild_shopping_list
 from ..services.bring_service import BringEntry
 from ..services.errors import DomainError
@@ -69,7 +70,12 @@ def shopping_out(session, week: WeekPlan) -> ShoppingOut:
         open_count=sum(1 for i in items if not i.in_pantry),
         pantry_count=sum(1 for i in items if i.in_pantry),
         pending_count=sum(1 for i in items if is_pending(i)),
-        days_fixed=sum(1 for d in days if d.chosen_proposal_id is not None),
+        days_fixed=sum(
+            1
+            for d in days
+            if d.chosen_proposal_id is not None
+            or ((o := ordering.get_order(session, d.id)) and o.status != OrderStatus.VOTING)
+        ),
         days_total=len(days),
         last_sync=last.at if last else None,
         last_sync_error="" if not last or last.ok else last.error,

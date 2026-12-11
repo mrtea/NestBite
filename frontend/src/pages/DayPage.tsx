@@ -5,6 +5,7 @@ import { Avatar, Badge, Button, Card, Empty, PageHeader, Sheet, Spinner, useActi
 import { minutes, price, shortDate, weekday } from '../format'
 import { useApp } from '../state'
 import { useWeek } from '../useWeek'
+import OrderSection from './OrderSection'
 import { DayStatusBadge } from './WeekPage'
 
 export default function DayPage() {
@@ -32,6 +33,7 @@ export default function DayPage() {
   }
 
   const editable = week.status === 'planning' && day.status !== 'fixed'
+  const isOrderDay = day.order !== null
   const canEditNote = isParent && week.status === 'planning'
   const apply = async (fn: () => Promise<Week>, msg?: string) => {
     const w = await run(fn, msg)
@@ -78,12 +80,28 @@ export default function DayPage() {
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <DayStatusBadge day={day} />
-        <span className="text-sm text-stone-500">Hauptmahlzeit ab 16 Uhr · 4 Personen</span>
+        <span className="text-sm text-stone-500">
+          {isOrderDay ? '🍕 Bestelltag' : 'Hauptmahlzeit ab 16 Uhr · 4 Personen'}
+        </span>
       </div>
 
       {day.note && <p className="mb-4 text-amber-700">📌 {day.note}</p>}
 
-      {editable && (
+      {isOrderDay && <OrderSection day={day} apply={apply} busy={busy} />}
+
+      {isOrderDay && isParent && week.status === 'planning' && (
+        <button
+          className="mt-6 block text-sm text-stone-500 underline"
+          onClick={() =>
+            confirm('Bestelltag aufheben? Vorschläge, Stimmen und Bestellungen dieses Tages gehen verloren.') &&
+            apply(() => api.removeOrderDay(day.id), 'Wieder ein Kochtag.')
+          }
+        >
+          Doch kochen statt bestellen
+        </button>
+      )}
+
+      {!isOrderDay && editable && (
         <>
           <Button className="mb-1 w-full" disabled={week.my_proposals_left === 0} onClick={() => setPicker(true)}>
             + Gericht vorschlagen
@@ -101,7 +119,7 @@ export default function DayPage() {
         </>
       )}
 
-      {day.chosen && (
+      {!isOrderDay && day.chosen && (
         <Card className="mb-4 bg-brand-50 ring-brand-200">
           <div className="text-sm font-semibold text-brand-800">Es gibt:</div>
           <Link to={`/rezepte/${day.chosen.id}`} className="text-2xl font-bold">
@@ -119,14 +137,14 @@ export default function DayPage() {
         </Card>
       )}
 
-      {day.tie && isParent && (
+      {!isOrderDay && day.tie && isParent && (
         <Card className="mb-4 bg-amber-50 ring-amber-200">
           <b>Patt!</b> Mehrere Gerichte haben gleich viele Punkte. Wähle unten mit „Nehmen“ eines aus.
         </Card>
       )}
 
       <div className="space-y-3">
-        {day.proposals.map((p) => (
+        {!isOrderDay && day.proposals.map((p) => (
           <ProposalCard
             key={p.id}
             p={p}
@@ -142,14 +160,25 @@ export default function DayPage() {
             onRemove={() => confirm('Vorschlag zurückziehen?') && apply(() => api.removeProposal(p.id))}
           />
         ))}
-        {day.proposals.length === 0 && (
+        {!isOrderDay && day.proposals.length === 0 && (
           <Empty>{editable ? 'Noch keine Vorschläge. Schlag oben ein Gericht vor!' : 'Keine Vorschläge.'}</Empty>
         )}
       </div>
 
-      {editable && isParent && day.proposals.length > 0 && !day.tie && (
+      {!isOrderDay && editable && isParent && day.proposals.length > 0 && !day.tie && (
         <Button variant="secondary" className="mt-6 w-full" disabled={busy} onClick={() => apply(() => api.decide(day.id), 'Tag fixiert.')}>
           Per Mehrheit fixieren
+        </Button>
+      )}
+
+      {!isOrderDay && editable && isParent && day.proposals.length === 0 && (
+        <Button
+          variant="secondary"
+          className="mt-6 w-full"
+          disabled={busy}
+          onClick={() => apply(() => api.makeOrderDay(day.id), 'Bestelltag angelegt.')}
+        >
+          🍕 Bestellen statt kochen
         </Button>
       )}
 

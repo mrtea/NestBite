@@ -203,3 +203,95 @@ class BringSyncLog(SQLModel, table=True):
     item_count: int = 0
     ok: bool = True
     error: str = ""
+
+
+# --------------------------------------------------------------------------- Bestellen
+class OrderStatus(StrEnum):
+    VOTING = "voting"  # Abstimmung über den Anbieter läuft
+    ORDERING = "ordering"  # Anbieter steht fest, alle tragen ihre Bestellung ein
+    PLACED = "placed"  # der Besteller hat bestellt, Bestellungen sind gesperrt
+
+
+class Vendor(SQLModel, table=True):
+    """Anbieter, bei dem an Bestelltagen bestellt wird (Lieferdienst oder Abholung)."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(max_length=80, index=True)
+    url: str = Field(default="", max_length=500)  # Webseite bzw. Bestellseite
+    menu_url: str = Field(default="", max_length=500)  # Quelle des Speisekarten-Imports
+    phone: str = Field(default="", max_length=40)
+    delivers: bool = False  # False = Abholung/Telefon, True = Lieferung
+    note: str = Field(default="", max_length=200)
+    menu_imported_at: datetime | None = None
+    created_by: int | None = fk("user.id", ondelete="SET NULL", nullable=True, index=False)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class MenuItem(SQLModel, table=True):
+    """Ein Gericht der Speisekarte. Gibt es Größen, gibt es je Größe eine Zeile."""
+
+    __tablename__ = "menu_item"
+
+    id: int | None = Field(default=None, primary_key=True)
+    vendor_id: int = fk("vendor.id")
+    position: int = 0
+    section: str = Field(default="", max_length=80)
+    number: str = Field(default="", max_length=20)
+    name: str = Field(max_length=120)
+    variant: str = Field(default="", max_length=40)  # z. B. "30 cm", "Groß"
+    description: str = Field(default="", max_length=600)
+    price_cents: int | None = None
+
+
+class OrderDay(SQLModel, table=True):
+    """Markiert einen Tag als Bestelltag (statt Kochen)."""
+
+    __tablename__ = "order_day"
+
+    id: int | None = Field(default=None, primary_key=True)
+    day_id: int = fk("day_plan.id")
+    status: OrderStatus = OrderStatus.VOTING
+    vendor_id: int | None = fk("vendor.id", ondelete="SET NULL", nullable=True, index=False)
+    orderer_id: int | None = fk("user.id", ondelete="SET NULL", nullable=True, index=False)
+    decided_by: int | None = fk("user.id", ondelete="SET NULL", nullable=True, index=False)
+    placed_at: datetime | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+    __table_args__ = (UniqueConstraint("day_id"),)
+
+
+class VendorProposal(SQLModel, table=True):
+    __tablename__ = "vendor_proposal"
+    __table_args__ = (UniqueConstraint("order_day_id", "vendor_id"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    order_day_id: int = fk("order_day.id")
+    vendor_id: int = fk("vendor.id")
+    proposed_by: int | None = fk("user.id", ondelete="SET NULL", nullable=True, index=False)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class VendorVote(SQLModel, table=True):
+    __tablename__ = "vendor_vote"
+    __table_args__ = (UniqueConstraint("proposal_id", "user_id"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    proposal_id: int = fk("vendor_proposal.id")
+    user_id: int = fk("user.id")
+    kind: VoteKind = VoteKind.UP
+
+
+class OrderItem(SQLModel, table=True):
+    """Eine Position der Bestellung einer Person."""
+
+    __tablename__ = "order_item"
+
+    id: int | None = Field(default=None, primary_key=True)
+    order_day_id: int = fk("order_day.id")
+    user_id: int = fk("user.id")
+    menu_item_id: int | None = fk("menu_item.id", ondelete="SET NULL", nullable=True, index=False)
+    name: str = Field(max_length=160)  # Name samt Größe, auch bei Freitext
+    price_cents: int | None = None  # Einzelpreis
+    quantity: int = 1
+    note: str = Field(default="", max_length=200)  # z. B. "ohne Zwiebeln"
+    created_at: datetime = Field(default_factory=utcnow)

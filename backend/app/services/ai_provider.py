@@ -39,6 +39,21 @@ class RecipeDraft(BaseModel):
     ingredients: list[IngredientDraft] = Field(default_factory=list)
 
 
+class MenuEntry(BaseModel):
+    section: str = ""
+    number: str = ""
+    name: str = Field(min_length=1, max_length=120)
+    variant: str = ""  # Größe/Variante, z. B. "30 cm"; je Variante eine Zeile
+    description: str = ""
+    price_cents: int | None = None
+
+
+class MenuExtract(BaseModel):
+    vendor_name: str = ""
+    phone: str = ""
+    entries: list[MenuEntry] = Field(default_factory=list)
+
+
 class AIProvider(Protocol):
     @property
     def available(self) -> bool: ...
@@ -46,6 +61,8 @@ class AIProvider(Protocol):
     async def draft_recipe(self, wish: str) -> RecipeDraft: ...
 
     async def structure_recipe(self, recipe_text: str) -> RecipeDraft: ...
+
+    async def extract_menu(self, page_text: str) -> MenuExtract: ...
 
 
 class NullAIProvider:
@@ -55,6 +72,9 @@ class NullAIProvider:
         raise Unavailable("Keine KI konfiguriert. Bitte Zutaten von Hand eintragen.")
 
     async def structure_recipe(self, recipe_text: str) -> RecipeDraft:
+        raise Unavailable("Keine KI konfiguriert.")
+
+    async def extract_menu(self, page_text: str) -> MenuExtract:
         raise Unavailable("Keine KI konfiguriert.")
 
 
@@ -127,6 +147,19 @@ Zutaten dazu. Ist die Portionenzahl unbekannt, nimm an, das Rezept ist für
 
 _UNREACHABLE = "Die KI ist gerade nicht erreichbar. Bitte später erneut versuchen."
 # Konfigurationsfehler sollen in der App erkennbar sein, nicht nur im Log.
+_MENU_SYSTEM = (
+    "Du liest Speisekarten von Restaurant-Webseiten und antwortest ausschließlich "
+    "mit gültigem JSON, ohne Erklärungen."
+)
+_MENU_TASK = (
+    "Extrahiere die Speisekarte aus dem Seitentext. Antworte als JSON der Form "
+    '{"vendor_name": str, "phone": str, "entries": [{"section": str, "number": str, '
+    '"name": str, "variant": str, "description": str, "price_cents": int|null}]}. '
+    "Gibt es ein Gericht in mehreren Größen oder Varianten mit eigenem Preis, "
+    "erzeuge je Variante einen Eintrag (variant z. B. \"30 cm\"). Preise in Cent. "
+    "Erfinde nichts; lass Allergen-Angaben weg.\n\nSeitentext:\n"
+)
+
 _STATUS_HINTS = {
     401: "Die KI hat den Zugang abgelehnt. Bitte AI_API_KEY prüfen.",
     403: "Die KI hat den Zugang abgelehnt. Bitte AI_API_KEY prüfen.",
@@ -168,6 +201,38 @@ class OpenAICompatibleProvider:
 
     async def structure_recipe(self, recipe_text: str) -> RecipeDraft:
         return await self._request(_IMPORT_TASK + recipe_text)
+
+    async def extract_menu(self, page_text: str) -> MenuExtract:
+        task = _MENU_TASK + page_text
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as c:
+                resp = await c.post(
+                    f"{self._base}/chat/completions",
+                    headers={"Authorization": f"Bearer {self._key}"},
+                    json={
+                        "model": self._model,
+                        "temperature": 0,
+                        "messages": [
+                            {"role": "system", "content": _MENU_SYSTEM},
+                            {"role": "user", "content": task},
+                        ],
+                        "response_format": {"type": "json_object"},
+                    },
+                )
+                resp.raise_for_status()
+                content = resp.json()["choices"][0]["message"]["content"]
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            log.warning("KI-Anfrage fehlgeschlagen (HTTP %s): %s", status, exc.response.text[:500])
+            raise Unavailable(_STATUS_HINTS.get(status, _UNREACHABLE))
+        except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
+            log.warning("KI-Anfrage fehlgeschlagen: %s", exc)
+            raise Unavailable(_UNREACHABLE)
+        try:
+            return MenuExtract.model_validate(json.loads(_strip_code_fence(content)))
+        except (json.JSONDecodeError, ValidationError) as exc:
+            log.warning("KI-Antwort (Speisekarte) nicht verwertbar: %s", exc)
+            raise Unavailable("Die KI-Antwort war unbrauchbar. Bitte erneut versuchen.")
 
     async def _request(self, user_msg: str) -> RecipeDraft:
         structured = {

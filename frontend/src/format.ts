@@ -55,3 +55,7 @@ export function isoToday(): string {
 }
 
 export const AVATAR_COLORS = ['#16a34a', '#2563eb', '#db2777', '#ea580c', '#7c3aed', '#0891b2', '#ca8a04', '#dc2626']
+
+export function euro(cents: number | null): string {
+  return cents == null ? '–' : `${(cents / 100).toFixed(2).replace('.', ',')} €`
+}

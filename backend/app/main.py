@@ -11,7 +11,7 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 
-from .api import auth, recipes, shopping, users, weeks
+from .api import auth, orders, recipes, shopping, users, weeks
 from .config import Settings, get_settings
 from .db import init_db, make_engine
 from .services.ai_provider import build_ai_provider
@@ -62,7 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             conn.execute(text("SELECT 1"))
         return {"status": "ok"}
 
-    for module in (auth, users, recipes, weeks, shopping):
+    for module in (auth, users, recipes, weeks, orders, shopping):
         api.include_router(module.router)
     app.include_router(api)
 
