@@ -221,6 +221,15 @@ export interface RecipeDraft {
   ingredients: { name: string; quantity: number | null; unit: string; category_key: string }[]
 }
 
+/** Die Anfrage wurde auf eine fremde Anmeldeseite umgeleitet (z. B. Pangolin-SSO abgelaufen). */
+export class SessionExpiredError extends Error {
+  constructor() {
+    super('Anmeldung abgelaufen. Bitte neu anmelden.')
+  }
+}
+
+export const SSO_LOGIN_PATH = '/api/health'
+
 export class ApiError extends Error {
   status: number
   data: Record<string, unknown>
@@ -235,9 +244,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const res = await fetch(`/api${path}`, {
     method,
     credentials: 'same-origin',
+    redirect: 'manual', // die API leitet nie um; eine Umleitung ist die SSO-Anmeldung davor
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
+  if (res.type === 'opaqueredirect') throw new SessionExpiredError()
   if (res.status === 204) return undefined as T
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
