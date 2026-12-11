@@ -21,6 +21,9 @@ KI-gestützte Zutatenlisten und Übertragung der Einkaufsliste nach **Bring!**.
 | Rezepte verwalten, Wünsche in den Pool übernehmen, archivieren | ✅ | nur eigene Wünsche bearbeiten |
 | Preisstufe (€ / €€ / €€€) eines Rezepts festlegen | ✅ | – |
 | Einkaufsliste: Vorrat abhaken, ergänzen, **An Bring! senden** | ✅ | nur ansehen |
+| Bestelltag anlegen („Bestellen statt kochen“), Anbieterabstimmung schließen, Besteller festlegen | ✅ | – |
+| Anbieter vorschlagen und abstimmen, eigene Bestellung eintragen, Sammelübersicht sehen | ✅ | ✅ |
+| Anbieter und Speisekarten pflegen (Import aus Link) | ✅ | nur ansehen |
 | Familienmitglieder und PINs verwalten | ✅ | eigene PIN ändern |
 
 **Ablauf einer Woche**
@@ -35,6 +38,21 @@ KI-gestützte Zutatenlisten und Übertragung der Einkaufsliste nach **Bring!**.
    = `1 kg`) und gruppiert sie nach Supermarkt-Bereich.
 5. Eltern haken ab, was schon im Vorrat ist, und senden den Rest mit
    Mengenangabe als Spezifikation an die Bring!-Liste.
+
+**Bestelltage (ab 0.4)**
+
+An Tagen ohne Kochen legen Eltern in der Tagesansicht „Bestellen statt kochen“
+an. Alle schlagen Anbieter aus der gepflegten Liste vor und stimmen wie bei
+Gerichten ab (👍/⭐, Patt-Erkennung). Eltern schließen die Abstimmung und
+bestimmen, wer bestellt. Danach trägt jede Person ihre Positionen ein, aus der
+Speisekarte des Anbieters oder als Freitext. Die Sammelübersicht summiert gleiche
+Positionen, rechnet die Kosten zusammen und lässt sich kopieren. Der Besteller
+markiert am Ende „Bestellt“. Bestelltage zählen beim Fixieren der Woche als
+fixiert und tragen nichts zur Einkaufsliste bei.
+
+Speisekarten kommen per Link-Import (Eltern, Menü „Anbieter“): Die App liest
+schema.org/Menu aus der Seite (z. B. https://pizzeria-beispiel.example/), sonst die KI,
+falls konfiguriert. Gerichte lassen sich auch von Hand ergänzen.
 
 **Grenzen für Wünsche (damit es nicht jeden Tag Sushi gibt)**
 

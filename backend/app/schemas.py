@@ -4,7 +4,16 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
-from .models import Decision, DayStatus, RecipeSource, RecipeStatus, Role, VoteKind, WeekStatus
+from .models import (
+    Decision,
+    DayStatus,
+    OrderStatus,
+    RecipeSource,
+    RecipeStatus,
+    Role,
+    VoteKind,
+    WeekStatus,
+)
 
 
 # --------------------------------------------------------------------------- users/auth
@@ -130,6 +139,148 @@ class ProposalOut(BaseModel):
     limit_hint: str | None = None
 
 
+# --------------------------------------------------------------------------- Bestellen
+class VendorSummary(BaseModel):
+    id: int
+    name: str
+    url: str
+    phone: str
+    delivers: bool
+    note: str
+
+
+class VendorOut(VendorSummary):
+    menu_url: str
+    menu_imported_at: datetime | None
+    menu_count: int
+
+
+class MenuItemOut(BaseModel):
+    id: int
+    section: str
+    number: str
+    name: str
+    variant: str
+    description: str
+    price_cents: int | None
+    label: str  # "12. Margherita (30 cm)"
+
+
+class VendorDetail(VendorOut):
+    menu: list[MenuItemOut]
+
+
+class VendorIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    url: str = Field(default="", max_length=500)
+    phone: str = Field(default="", max_length=40)
+    delivers: bool = False
+    note: str = Field(default="", max_length=200)
+
+
+class VendorPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    url: str | None = Field(default=None, max_length=500)
+    phone: str | None = Field(default=None, max_length=40)
+    delivers: bool | None = None
+    note: str | None = Field(default=None, max_length=200)
+
+
+class MenuImportIn(BaseModel):
+    url: str = Field(min_length=1, max_length=500)
+
+
+class MenuImportOut(BaseModel):
+    vendor: VendorDetail
+    imported: int
+
+
+class MenuItemIn(BaseModel):
+    section: str = Field(default="", max_length=80)
+    number: str = Field(default="", max_length=20)
+    name: str = Field(min_length=1, max_length=120)
+    variant: str = Field(default="", max_length=40)
+    description: str = Field(default="", max_length=600)
+    price_cents: int | None = Field(default=None, ge=0, le=100_000)
+
+
+class VendorProposalOut(BaseModel):
+    id: int
+    vendor: VendorSummary
+    proposed_by: int | None
+    score: int
+    ups: int
+    favorites: int
+    voters: list[VoterOut]
+    my_vote: VoteKind | None
+    is_leader: bool
+
+
+class OrderItemOut(BaseModel):
+    id: int
+    user_id: int
+    menu_item_id: int | None
+    name: str
+    price_cents: int | None
+    quantity: int
+    note: str
+
+
+class OrderLineOut(BaseModel):
+    name: str
+    note: str
+    quantity: int
+    price_cents: int | None
+    total_cents: int | None
+
+
+class OrderSummaryOut(BaseModel):
+    lines: list[OrderLineOut]
+    total_cents: int | None
+    count: int
+    text: str  # kopierbare Sammelübersicht
+
+
+class OrderOut(BaseModel):
+    id: int
+    status: OrderStatus
+    vendor: VendorSummary | None
+    orderer_id: int | None
+    decided_by: int | None
+    placed_at: datetime | None
+    tie: bool
+    proposals: list[VendorProposalOut]
+    items: list[OrderItemOut]
+    summary: OrderSummaryOut
+
+
+class OrderDecideIn(BaseModel):
+    proposal_id: int | None = None
+    orderer_id: int | None = None
+
+
+class OrdererIn(BaseModel):
+    orderer_id: int | None = None
+
+
+class OrderItemIn(BaseModel):
+    menu_item_id: int | None = None
+    name: str = Field(default="", max_length=160)
+    price_cents: int | None = Field(default=None, ge=0, le=100_000)
+    quantity: int = Field(default=1, ge=1, le=50)
+    note: str = Field(default="", max_length=200)
+    for_user_id: int | None = None
+
+
+class OrderItemPatch(BaseModel):
+    quantity: int | None = Field(default=None, ge=1, le=50)
+    note: str | None = Field(default=None, max_length=200)
+
+
+class VendorNominateIn(BaseModel):
+    vendor_id: int
+
+
 class DayOut(BaseModel):
     id: int
     date: date
@@ -141,6 +292,7 @@ class DayOut(BaseModel):
     decided_by: int | None
     tie: bool
     proposals: list[ProposalOut]
+    order: OrderOut | None = None  # gesetzt, wenn der Tag ein Bestelltag ist
 
 
 class WeekOut(BaseModel):

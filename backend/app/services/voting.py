@@ -23,6 +23,7 @@ from ..models import (
     DayPlan,
     DayStatus,
     Decision,
+    OrderStatus,
     Proposal,
     Recipe,
     RecipeIngredient,
@@ -35,6 +36,7 @@ from ..models import (
     WeekStatus,
     utcnow,
 )
+from . import ordering
 from .aggregation import rebuild_shopping_list
 from .errors import Conflict, DomainError, Forbidden, NotFound
 from .limits import Limits, check_nomination, majority_block, week_usage
@@ -69,6 +71,8 @@ def _require_planning(session: Session, day: DayPlan) -> WeekPlan:
 
 def _require_open_day(session: Session, day: DayPlan) -> None:
     _require_planning(session, day)
+    if ordering.get_order(session, day.id):
+        raise Conflict("Das ist ein Bestelltag, hier wird nicht gekocht.")
     if day.chosen_proposal_id is not None:
         raise Conflict("Dieser Tag ist schon fixiert.")
 
@@ -316,6 +320,20 @@ def auto_decide_week(
         "already": [],
     }
     for day in week_days(session, week):
+        order = ordering.get_order(session, day.id)
+        if order is not None:
+            if order.status != OrderStatus.VOTING:
+                result["already"].append(day.id)
+                continue
+            order_top = ordering.leaders(ordering.tally(session, order))
+            if not order_top:
+                result["empty"].append(day.id)
+            elif len(order_top) > 1:
+                result["ties"].append(day.id)
+            else:
+                ordering.decide(session, order, parent, order_top[0].id, None)
+                result["decided"].append(day.id)
+            continue
         if day.chosen_proposal_id is not None:
             result["already"].append(day.id)
             continue
@@ -338,14 +356,21 @@ def fix_week(session: Session, week: WeekPlan, parent: User) -> list[str]:
     if week.status != WeekStatus.PLANNING:
         raise Conflict("Die Woche ist bereits fixiert.")
     days = week_days(session, week)
-    open_days = [d for d in days if d.chosen_proposal_id is None]
+    orders = {d.id: ordering.get_order(session, d.id) for d in days}
+    open_days = [
+        d
+        for d in days
+        if (orders[d.id].status == OrderStatus.VOTING if orders[d.id] else d.chosen_proposal_id is None)
+    ]
     if open_days:
         raise Conflict(
             "Es sind noch nicht alle Tage fixiert.", open_days=[d.id for d in open_days]
         )
 
     chosen = session.exec(
-        select(Proposal).where(col(Proposal.id).in_([d.chosen_proposal_id for d in days]))
+        select(Proposal).where(
+            col(Proposal.id).in_([d.chosen_proposal_id for d in days if d.chosen_proposal_id])
+        )
     ).all()
     recipe_ids = {p.recipe_id for p in chosen}
     with_ingredients = set(

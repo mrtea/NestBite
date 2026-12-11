@@ -15,7 +15,7 @@ name: essensplaner-stage
 
 services:
   app:
-    image: ghcr.io/mrtea/essensplaner:main@sha256:0b293f55d6bcc03db7379063d484f57d69380f8307a71c5741ff83d249e8c16a
+    image: ghcr.io/mrtea/essensplaner:main@sha256:80ce9797aea955a3375ac33493cf661b4d9e3ed394b92883638dec662f9009f6
     container_name: essensplaner-stage
     restart: unless-stopped
     environment:

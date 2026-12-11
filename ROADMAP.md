@@ -14,6 +14,11 @@
   Supermarkt-Bereich, Vorrat abhaken, Export nach Bring!
 - PWA für iOS (Home-Bildschirm, Vollbild, Offline-App-Hülle)
 
+## Stand 0.4 (Bestelltage)
+
+- Bestelltag statt Kochen, Anbieter-Abstimmung, Einzelbestellungen mit
+  Sammelübersicht, Speisekarten-Import (schema.org/Menu, KI-Fallback)
+
 ## Meilenstein 1: Regionale Supermarkt-Angebote
 
 **Ziel:** Zur fixierten Einkaufsliste zeigt die App die aktuellen Angebote

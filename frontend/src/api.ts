@@ -83,6 +83,78 @@ export interface Proposal {
   limit_hint: string | null
 }
 
+export type OrderStatus = 'voting' | 'ordering' | 'placed'
+
+export interface VendorSummary {
+  id: number
+  name: string
+  url: string
+  phone: string
+  delivers: boolean
+  note: string
+}
+
+export interface Vendor extends VendorSummary {
+  menu_url: string
+  menu_imported_at: string | null
+  menu_count: number
+}
+
+export interface MenuItem {
+  id: number
+  section: string
+  number: string
+  name: string
+  variant: string
+  description: string
+  price_cents: number | null
+  label: string
+}
+
+export interface VendorDetail extends Vendor {
+  menu: MenuItem[]
+}
+
+export interface VendorProposal {
+  id: number
+  vendor: VendorSummary
+  proposed_by: number | null
+  score: number
+  ups: number
+  favorites: number
+  voters: { user_id: number; kind: VoteKind }[]
+  my_vote: VoteKind | null
+  is_leader: boolean
+}
+
+export interface OrderItem {
+  id: number
+  user_id: number
+  menu_item_id: number | null
+  name: string
+  price_cents: number | null
+  quantity: number
+  note: string
+}
+
+export interface Order {
+  id: number
+  status: OrderStatus
+  vendor: VendorSummary | null
+  orderer_id: number | null
+  decided_by: number | null
+  placed_at: string | null
+  tie: boolean
+  proposals: VendorProposal[]
+  items: OrderItem[]
+  summary: {
+    lines: { name: string; note: string; quantity: number; price_cents: number | null; total_cents: number | null }[]
+    total_cents: number | null
+    count: number
+    text: string
+  }
+}
+
 export interface Day {
   id: number
   date: string
@@ -94,6 +166,7 @@ export interface Day {
   decided_by: number | null
   tie: boolean
   proposals: Proposal[]
+  order: Order | null // gesetzt an Bestelltagen
 }
 
 export interface Week {
@@ -148,6 +221,15 @@ export interface RecipeDraft {
   ingredients: { name: string; quantity: number | null; unit: string; category_key: string }[]
 }
 
+/** Die Anfrage wurde auf eine fremde Anmeldeseite umgeleitet (z. B. Pangolin-SSO abgelaufen). */
+export class SessionExpiredError extends Error {
+  constructor() {
+    super('Anmeldung abgelaufen. Bitte neu anmelden.')
+  }
+}
+
+export const SSO_LOGIN_PATH = '/api/health'
+
 export class ApiError extends Error {
   status: number
   data: Record<string, unknown>
@@ -162,9 +244,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const res = await fetch(`/api${path}`, {
     method,
     credentials: 'same-origin',
+    redirect: 'manual', // die API leitet nie um; eine Umleitung ist die SSO-Anmeldung davor
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
+  if (res.type === 'opaqueredirect') throw new SessionExpiredError()
   if (res.status === 204) return undefined as T
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
@@ -222,6 +306,37 @@ export const api = {
   vote: (id: number, kind: VoteKind | null) => put<Week>(`/proposals/${id}/vote`, { kind }),
   veto: (id: number, reason: string) => post<Week>(`/proposals/${id}/veto`, { reason }),
   liftVeto: (id: number) => del<Week>(`/proposals/${id}/veto`),
+
+  vendors: () => get<Vendor[]>('/vendors'),
+  vendor: (id: number) => get<VendorDetail>(`/vendors/${id}`),
+  createVendor: (v: Pick<VendorSummary, 'name' | 'url' | 'phone' | 'delivers' | 'note'>) => post<VendorDetail>('/vendors', v),
+  updateVendor: (id: number, v: Partial<Pick<VendorSummary, 'name' | 'url' | 'phone' | 'delivers' | 'note'>>) =>
+    patch<VendorDetail>(`/vendors/${id}`, v),
+  deleteVendor: (id: number) => del<void>(`/vendors/${id}`),
+  importVendor: (url: string) => post<{ vendor: VendorDetail; imported: number }>('/vendors/import', { url }),
+  reimportMenu: (id: number, url?: string) =>
+    post<{ vendor: VendorDetail; imported: number }>(`/vendors/${id}/menu/import`, url ? { url } : undefined),
+  addMenuItem: (id: number, m: { name: string; variant?: string; number?: string; section?: string; price_cents: number | null }) =>
+    post<VendorDetail>(`/vendors/${id}/menu`, m),
+  deleteMenuItem: (id: number) => del<VendorDetail>(`/menu-items/${id}`),
+
+  makeOrderDay: (dayId: number) => put<Week>(`/days/${dayId}/order`, {}),
+  removeOrderDay: (dayId: number) => del<Week>(`/days/${dayId}/order`),
+  nominateVendor: (dayId: number, vendor_id: number) => post<Week>(`/days/${dayId}/order/vendors`, { vendor_id }),
+  removeVendorProposal: (id: number) => del<Week>(`/order-proposals/${id}`),
+  voteVendor: (id: number, kind: VoteKind | null) => put<Week>(`/order-proposals/${id}/vote`, { kind }),
+  decideOrder: (dayId: number, proposal_id: number | null, orderer_id: number | null) =>
+    post<Week>(`/days/${dayId}/order/decide`, { proposal_id, orderer_id }),
+  reopenOrderVoting: (dayId: number) => post<Week>(`/days/${dayId}/order/reopen-voting`),
+  setOrderer: (dayId: number, orderer_id: number | null) => put<Week>(`/days/${dayId}/order/orderer`, { orderer_id }),
+  placeOrder: (dayId: number) => post<Week>(`/days/${dayId}/order/place`),
+  reopenOrder: (dayId: number) => post<Week>(`/days/${dayId}/order/reopen`),
+  addOrderItem: (
+    dayId: number,
+    i: { menu_item_id?: number; name?: string; price_cents?: number | null; quantity?: number; note?: string; for_user_id?: number },
+  ) => post<Week>(`/days/${dayId}/order/items`, i),
+  patchOrderItem: (id: number, p: { quantity?: number; note?: string }) => patch<Week>(`/order-items/${id}`, p),
+  deleteOrderItem: (id: number) => del<Week>(`/order-items/${id}`),
 
   shopping: (weekId: number) => get<Shopping>(`/weeks/${weekId}/shopping`),
   rebuildShopping: (weekId: number) => post<Shopping>(`/weeks/${weekId}/shopping/rebuild`),

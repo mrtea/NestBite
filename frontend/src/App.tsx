@@ -1,7 +1,9 @@
 import { NavLink, Navigate, Route, Routes } from 'react-router'
+import { SSO_LOGIN_PATH } from './api'
 import { Spinner } from './components/ui'
 import DayPage from './pages/DayPage'
 import FamilyPage from './pages/FamilyPage'
+import VendorsPage from './pages/VendorsPage'
 import LoginPage from './pages/LoginPage'
 import RecipeEditPage from './pages/RecipeEditPage'
 import RecipesPage from './pages/RecipesPage'
@@ -18,9 +20,20 @@ const TABS = [
 ]
 
 export default function App() {
-  const { meta, user, loading } = useApp()
+  const { meta, user, loading, sessionExpired } = useApp()
 
   if (loading) return <Spinner />
+  if (!meta && sessionExpired) {
+    return (
+      <div className="p-8 text-center text-stone-600">
+        <p className="mb-4">Die Anmeldung beim Zugangsdienst ist abgelaufen.</p>
+        <a className="inline-block rounded-xl bg-brand-600 px-5 py-3 font-semibold text-white" href={SSO_LOGIN_PATH}>
+          Neu anmelden
+        </a>
+        <p className="mt-3 text-sm">Danach diese Seite neu öffnen.</p>
+      </div>
+    )
+  }
   if (!meta) {
     return (
       <p className="p-8 text-center text-stone-600">
@@ -40,6 +53,7 @@ export default function App() {
         <Route path="/rezepte/neu" element={<RecipeEditPage />} />
         <Route path="/rezepte/:recipeId" element={<RecipeEditPage />} />
         <Route path="/einkauf" element={<ShoppingPage />} />
+        <Route path="/anbieter" element={<VendorsPage />} />
         <Route path="/familie" element={<FamilyPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
