@@ -2,6 +2,7 @@ import { NavLink, Navigate, Route, Routes } from 'react-router'
 import { Spinner } from './components/ui'
 import DayPage from './pages/DayPage'
 import FamilyPage from './pages/FamilyPage'
+import VendorsPage from './pages/VendorsPage'
 import LoginPage from './pages/LoginPage'
 import RecipeEditPage from './pages/RecipeEditPage'
 import RecipesPage from './pages/RecipesPage'
@@ -40,6 +41,7 @@ export default function App() {
         <Route path="/rezepte/neu" element={<RecipeEditPage />} />
         <Route path="/rezepte/:recipeId" element={<RecipeEditPage />} />
         <Route path="/einkauf" element={<ShoppingPage />} />
+        <Route path="/anbieter" element={<VendorsPage />} />
         <Route path="/familie" element={<FamilyPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
