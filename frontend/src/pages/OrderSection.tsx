@@ -224,37 +224,80 @@ function VendorCard(props: {
 function VendorPicker(props: { open: boolean; onClose: () => void; exclude: number[]; onPick: (v: Vendor) => void }) {
   const { isParent } = useApp()
   const [vendors, setVendors] = useState<Vendor[] | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [form, setForm] = useState({ name: '', url: '', phone: '', delivers: false })
+  const [busy, setBusy] = useState(false)
+  const toast = useToast()
   useEffect(() => {
-    if (props.open) api.vendors().then(setVendors).catch(() => setVendors([]))
+    if (!props.open) return
+    setCreating(false)
+    setForm({ name: '', url: '', phone: '', delivers: false })
+    api.vendors().then(setVendors).catch(() => setVendors([]))
   }, [props.open])
   const list = (vendors ?? []).filter((v) => !props.exclude.includes(v.id))
+
+  const create = async () => {
+    setBusy(true)
+    try {
+      const v = await api.createVendor({ name: form.name.trim(), url: form.url.trim(), phone: form.phone.trim(), delivers: form.delivers, note: '' })
+      props.onPick(v)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Anbieter konnte nicht angelegt werden.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <Sheet open={props.open} onClose={props.onClose} title="Anbieter vorschlagen">
       {!vendors ? (
         <Spinner />
       ) : (
-        <ul className="divide-y divide-stone-100">
-          {list.map((v) => (
-            <li key={v.id}>
-              <button className="flex w-full items-center justify-between gap-2 py-3 text-left active:bg-stone-50" onClick={() => props.onPick(v)}>
-                <span className="font-medium">{v.name}</span>
-                <span className="text-sm text-stone-500">{v.menu_count > 0 ? `${v.menu_count} Gerichte` : 'ohne Karte'}</span>
-              </button>
-            </li>
-          ))}
-          {list.length === 0 && (
-            <Empty>
-              Keine weiteren Anbieter.{' '}
-              {isParent ? (
-                <Link to="/anbieter" className="text-brand-700 underline">
-                  Anbieter anlegen
-                </Link>
-              ) : (
-                'Mama oder Papa können Anbieter anlegen.'
-              )}
-            </Empty>
-          )}
-        </ul>
+        <>
+          {isParent &&
+            (creating ? (
+              <div className="mb-4 space-y-2 rounded-xl bg-stone-50 p-3">
+                <input className="field" autoFocus placeholder="Name, z. B. Lieferando Pizzeria Roma" maxLength={80} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                <input className="field" inputMode="url" placeholder="Link zur Webseite/Speisekarte (optional)" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} />
+                <input className="field" inputMode="tel" placeholder="Telefon (optional)" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={form.delivers} onChange={(e) => setForm({ ...form, delivers: e.target.checked })} />
+                  Liefert (sonst Abholung)
+                </label>
+                <div className="flex gap-2">
+                  <Button disabled={busy || !form.name.trim()} onClick={create}>
+                    Anlegen & vorschlagen
+                  </Button>
+                  <Button variant="ghost" onClick={() => setCreating(false)}>
+                    Abbrechen
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="mb-3 space-y-1">
+                <Button variant="secondary" className="w-full" onClick={() => setCreating(true)}>
+                  + Neuen Anbieter anlegen
+                </Button>
+                <p className="text-center text-sm text-stone-500">
+                  Mit Speisekarte-Import:{' '}
+                  <Link to="/anbieter" className="text-brand-700 underline">
+                    Anbieter verwalten
+                  </Link>
+                </p>
+              </div>
+            ))}
+          <ul className="divide-y divide-stone-100">
+            {list.map((v) => (
+              <li key={v.id}>
+                <button className="flex w-full items-center justify-between gap-2 py-3 text-left active:bg-stone-50" onClick={() => props.onPick(v)}>
+                  <span className="font-medium">{v.name}</span>
+                  <span className="text-sm text-stone-500">{v.menu_count > 0 ? `${v.menu_count} Gerichte` : 'ohne Karte'}</span>
+                </button>
+              </li>
+            ))}
+            {list.length === 0 && <Empty>{isParent ? 'Keine weiteren Anbieter in der Liste.' : 'Keine weiteren Anbieter. Mama oder Papa können welche anlegen.'}</Empty>}
+          </ul>
+        </>
       )}
     </Sheet>
   )
