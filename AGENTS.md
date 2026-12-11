@@ -17,6 +17,8 @@ gibt [`README.md`](README.md) den Überblick, hier steht, wie gearbeitet wird.
 - Das Repo ist privat und bleibt es vorerst.
 - Vor dem PR die Tests laufen lassen (siehe unten). Schlägt etwas fehl, nicht
   überspringen oder abschalten, sondern beheben.
+- Commits nur mit `221588+mrtea@users.noreply.github.com` als Autor-Adresse (`git config user.email 221588+mrtea@users.noreply.github.com`);
+  keine Firmen- oder weiteren privaten Adressen.
 - Keine Secrets einchecken. Konfiguration nur über Umgebungsvariablen
   (Vorlage: `env.example`); in Compose-Dateien Secrets nur als `${VAR}`.
   Gitleaks prüft jeden PR.
